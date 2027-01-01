@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { parseCSV } from '../public/csv.mjs'
+import { sessions as amtcSessions } from '../amtc-schedule.mjs'
 import { matchBroadcasts, preparePlan, runPlan, validateEvent } from '../schedule.mjs'
 import { createYouTubeClient, YouTubeApiError } from '../youtube.mjs'
 
@@ -258,5 +259,8 @@ test('AMTC example preserves the original 50 titles and start times', () => {
   for (let i = 0; i < 50; i++) {
     assert.ok(preview[i].includes(result.sessions[i].title))
     assert.equal(preview[i].slice(0, 20), result.sessions[i].start.replace('.000Z', 'Z'))
+    assert.equal(amtcSessions[i].description, amtcSessions[i].speaker === 'Not specified'
+      ? 'Africa Ministry Training Course 2027'
+      : `Africa Ministry Training Course 2027 | Speaker: ${amtcSessions[i].speaker}`)
   }
 })

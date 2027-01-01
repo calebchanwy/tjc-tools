@@ -8,7 +8,7 @@ import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 import { execFile } from 'node:child_process'
 import { parseArgs, promisify } from 'node:util'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { YouTubeApiError, request, listAll } from './youtube.mjs'
 
 const defaultPlaylistId = 'PLOyljxYHVoaI'
@@ -97,7 +97,7 @@ const lessonTopics = {
   'Pr. FF Chong': ['One True God']
 }
 const topicCounts = new Map()
-const sessions = rows.flatMap(([day, entries]) => entries.map(([start, end, name, speaker]) => ({
+export const sessions = rows.flatMap(([day, entries]) => entries.map(([start, end, name, speaker]) => ({
   start: `2027-01-0${day}T${start}:00Z`,
   end: `2027-01-0${day}T${end}:00Z`,
   name, speaker: speakerNames[speaker]
@@ -113,11 +113,15 @@ const sessions = rows.flatMap(([day, entries]) => entries.map(([start, end, name
   return {
     ...session,
     title: `AMTC 2027 - ${topic} (${count})`,
-    description: `Africa Ministry Training Course 2027${session.speaker === 'Not specified' ? '' : ` | Speaker:${session.speaker}`}`
+    description: `Africa Ministry Training Course 2027${session.speaker === 'Not specified' ? '' : ` | Speaker: ${session.speaker}`}`
   }
 })
 if (sessions.length !== 50 || sessions.some(s => !s.speaker || s.title.includes('undefined') || s.title.length > 100)) throw new Error('Invalid timetable.')
 const scheduleHash = createHash('sha256').update(JSON.stringify(sessions)).digest('hex')
+const previousScheduleHash = createHash('sha256').update(JSON.stringify(sessions.map(session => ({
+  ...session,
+  description: `Africa Ministry Training Course 2027${session.speaker === 'Not specified' ? '' : ` | Speaker:${session.speaker}`}`
+})))).digest('hex')
 const legacyScheduleHash = createHash('sha256').update(JSON.stringify(sessions.map(session => ({
   ...session,
   description: `Africa Ministry Training Course 2027 | Speaker:${session.speaker}`
@@ -329,7 +333,7 @@ async function main() {
   }
   try {
     let state = load()
-    if (state && (state.version !== 1 || ![scheduleHash, legacyScheduleHash].includes(state.scheduleHash))) throw new Error('The saved schedule differs from this script; inspect the state before continuing.')
+    if (state && (state.version !== 1 || ![scheduleHash, previousScheduleHash, legacyScheduleHash].includes(state.scheduleHash))) throw new Error('The saved schedule differs from this script; inspect the state before continuing.')
     if (state && (!Array.isArray(state.sessions) || state.sessions.length !== sessions.length ||
         state.sessions.some((s, i) => s.title !== sessions[i].title))) throw new Error('Invalid saved schedule; inspect the state before continuing.')
     if (state && values.playlist === undefined) playlistId = state.playlistId
@@ -476,4 +480,6 @@ async function main() {
   }
 }
 
-main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = 1 })
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main().catch(error => { console.error(`Error: ${error.message}`); process.exitCode = 1 })
+}

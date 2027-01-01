@@ -5,13 +5,13 @@
 [![Build](https://github.com/calebchanwy/tjc-tools/actions/workflows/build.yml/badge.svg)](https://github.com/calebchanwy/tjc-tools/actions/workflows/build.yml)
 [![Release](https://github.com/calebchanwy/tjc-tools/actions/workflows/release.yml/badge.svg)](https://github.com/calebchanwy/tjc-tools/actions/workflows/release.yml)
 
-A desktop workspace for TJC tools. The YouTube scheduler lets you enter sessions
-or import a CSV or supported PDF timetable, review proposed changes, and create, update or manage broadcasts
-using the YouTube API.
+A desktop app to schedule and manage YouTube broadcasts, plus an optional
+[Google Sheets automation](#automate-weekly-services-with-google-sheets) for
+weekly services.
 
 ## Start
 
-Install Node.js 22.18 or later, then run from the project directory:
+Install Node.js 22.18 or later. In a terminal, run:
 
 ```sh
 cd tjc-tools
@@ -19,68 +19,42 @@ npm install
 npm start
 ```
 
-Choose **Scheduler** or **Manage broadcasts** from the tools overview. Connect
-YouTube in **Settings**. Google sign-in opens in your usual browser; return to
-the app after signing in. The app uses a private local
-server for its interface. Don't use it on an untrusted computer.
-
-To build a distributable for your current operating system:
-
-```sh
-npm run package
-```
-
-Installers or archives are placed in `dist/`. macOS builds are not signed or
-notarized by default; distributing them to other users requires an Apple
-Developer identity and notarization. Windows and Linux packages likewise need
-platform-appropriate signing or distribution setup. To build an unpacked app
-for local testing instead, run `npm run package:dir`.
+Open **Settings** to connect YouTube, then choose **Scheduler** or **Manage
+broadcasts**. The app runs a private local server; don't use it on an
+untrusted computer.
 
 ## Connect YouTube
 
-1. Create a Google Cloud project and enable **YouTube Data API v3**.
-2. Configure the OAuth consent screen. If the app is in testing, add the Google
-   account you will use as a test user.
+1. In Google Cloud, create a project and enable **YouTube Data API v3**.
+2. Set up the OAuth consent screen. If the app is in testing, add your Google
+   account as a test user.
 3. Create an OAuth client of type **Desktop app** and download its JSON file.
-4. Open **Settings** and select **Sign in with Google**. If prompted on first use, choose the
-   downloaded client file. Sign in as the owner of the intended YouTube
-   channel in your browser, then return to the app.
+4. In the app, open **Settings → Sign in with Google** and select the JSON
+   file if prompted. In your browser, sign in to the intended YouTube channel.
+5. In YouTube Studio, make sure the channel has a reusable stream key.
 
-The app remembers the file's location, so you don't need to select it again.
-If you move or replace it, select **Google app setup** to choose another file.
-The installed app needs this one-time configuration on each computer; it does
-not include a shared Google client.
+The app remembers the JSON file's location and, when secure storage is
+available, your sign-in. If the file moves, use **Google app setup** to select
+it again. If secure storage is unavailable, sign-in lasts only until the app
+closes; Linux requires a system keyring. Google may also require you to sign
+in again. **Sign out** removes the saved sign-in from this device but does not
+revoke Google permissions. Never share or commit the client JSON or stream key.
 
-The app sends credentials and authorization requests to Google over HTTPS.
-The desktop app uses Electron's system-aware network stack, including its
-certificate and proxy settings. If sign-in still fails, check your network's
-proxy and trusted certificates; certificate verification remains enabled.
-It stores the client file path in `~/.tjc-tools/oauth-client-path.json` but
-does not copy the client credentials. Access tokens are held in memory. The
-desktop app saves a Google refresh token encrypted using the operating system's
-credential storage, so it can restore sign-in and renew access. Sign in once
-again after updating from a version that did not remember sign-ins. If secure
-storage is unavailable, the app warns you and keeps the sign-in only until it
-closes. On Linux, an available system keyring is required; the insecure
-`basic_text` backend is not used. macOS may ask for Keychain access, especially
-when using unsigned builds. Google can expire or revoke refresh tokens (including
-tokens for apps in testing), requiring sign-in again.
-
-Use **Sign out** in Settings to remove the saved sign-in from this device. This
-does not revoke the app's Google permissions; manage those in your Google
-Account. Do not commit the client JSON or share it.
-Your channel must have a reusable stream key configured in YouTube Studio.
-The app lists stream names and IDs, not secret stream keys.
-
-The interface uses the theme colours and typefaces from the
-[TJC identity guidelines](https://identity.tjc.org/). The bundled Source Sans
-Pro and Playfair Display fonts include their SIL Open Font Licenses.
+If sign-in fails, check your network's proxy and trusted certificates.
 
 ## Prepare an event
 
-Enter an event name, default description, IANA time zone, visibility, category,
-audience, reusable stream and optionally a playlist and thumbnail. Add sessions
-directly, or import a CSV with this header:
+1. Open **Scheduler**. Enter the event details, default description, time zone,
+   visibility, audience and reusable stream. Optionally select a playlist and
+   thumbnail.
+2. Add sessions manually or import a CSV or supported PDF.
+3. Use a row's **Settings** to override its defaults.
+4. Select **Review plan**. Check the titles, descriptions, times, visibility,
+   streams, playlists and thumbnails before confirming.
+5. Keep the app open while it schedules. If it stops, review a new plan before
+   resuming.
+
+For CSV import, use this format:
 
 ```csv
 topic,start,end,speaker
@@ -88,190 +62,157 @@ Opening Ceremony,2027-01-03 11:15,2027-01-03 12:15,
 Baptism,2027-01-04 13:30,2027-01-04 14:30,Pr. Enoch Hou
 ```
 
-Dates are local to the selected time zone; use `YYYY-MM-DD HH:mm` (or
-`YYYY-MM-DDTHH:mm`). `speaker` is optional. CSV supports quoted fields, including
-commas and escaped quotes. The app rejects invalid or ambiguous clock-change
-times instead of guessing. Each topic is numbered independently, in time order:
-`Event - Baptism (1)`, `Event - Baptism (2)`, and so on. The speaker is
-appended to the default description only when provided. Sessions must start in
-the future but no more than three years away, and two sessions cannot have the
-same start time.
+Times use the selected time zone. The speaker is optional. Sessions must have
+different start times and be in the next three years. Topics are numbered in
+time order; a supplied speaker is added to the default description. A custom
+row description replaces both.
 
-For a text-based PDF with dates in columns and time ranges in rows, use **Import
-PDF**. Enter the year first if the document has no unambiguous year. Extraction
-runs locally and presents unchecked candidates, including non-broadcast entries.
-Select the entries you want, then explicitly replace the current rows. Verify
-every date, time and topic against the original; merged cells, overnight or
-cross-year dates, and column-specific times can be wrong or missing. Names and
-topics are not inferred. Scanned PDFs and other layouts are not supported;
-use CSV or enter sessions manually instead. PDF files are limited to 8 MiB and
-20 pages.
+PDF import supports text-based timetables with dates in columns and time ranges
+in rows, up to 20 pages and 8 MiB. It does not support scans. Check every
+imported date, time and topic against the original before selecting rows.
 
-Use each row's **Settings** button to override the title, description,
-visibility, category, audience, stream, playlist, auto-start, thumbnail source
-and upload deferral. A custom description replaces both the default and any
-speaker line. Choosing no playlist does not remove existing playlist
-memberships. Overrides not selected continue to use event defaults.
+**Save event** and **Load event** save and restore the form, but not images;
+select thumbnails again after loading. CSV import replaces the current rows.
+An example is available at [examples/amtc-2027.csv](examples/amtc-2027.csv).
 
-Use **Save event** to save the settings, overrides and rows as JSON; **Load
-event** restores them. This file does not include credentials or images. Select
-default and custom thumbnails again after loading. CSV import replaces the
-current rows.
+The review matches existing broadcasts by channel, title and start time. It
+stops on ambiguous matches; it does not fetch existing thumbnails. Editing the
+form requires a new review. Existing broadcasts keep their auto-start setting;
+new broadcasts use the selected setting and have auto-stop disabled.
 
-The original timetable is available as [examples/amtc-2027.csv](examples/amtc-2027.csv).
-For the existing AMTC broadcasts use event name `AMTC 2027`, time zone
-`Europe/London`, description `Africa Ministry Training Course 2027`, and the
-correct channel and playlist. If you want the earlier auto-start behaviour
-for new broadcasts, enable it explicitly and review the shared-key warning.
-Review the plan before confirming; it will identify existing broadcasts by
-title and start time.
-The desktop app does not import progress files from the retired one-off
-scheduler; it checks YouTube for existing broadcasts. Keep any old progress file.
+**Important:** Auto-start with a shared stream key can start the wrong
+broadcast. The desktop app does not stream video, stop broadcasts
+automatically, or disable live chat; disable chat in YouTube Studio.
 
-## Review, schedule and resume
-
-**Review plan** checks the account, selected reusable streams and playlists,
-then shows each session as Create or Update with its resolved title,
-description, local and UTC times, settings, playlist action and selected
-thumbnail/upload status. The current YouTube thumbnail is not retrieved for
-updates. Confirmation is required before changes; changing the form invalidates
-the review. Matching uses the channel, title and start time; ambiguous matches
-stop the process. Existing broadcasts get their title, description, category,
-audience, visibility, scheduled end time and chosen stream updated. Existing
-auto-start settings are preserved. New broadcasts use the selected auto-start
-setting, with auto-stop disabled.
-
-Be careful with auto-start and a shared stream key: YouTube may start an
-unexpected broadcast. The app does not stream video, automatically stop
-broadcasts, or disable live chat. Disable live chat separately in YouTube
-Studio.
-
-Progress is saved in `~/.tjc-tools/progress/`, without credentials or stream
-keys. If an operation fails, the app stops and reports the error. Review a new
-plan to resume; completed broadcasts are matched rather than recreated.
-Keep the app open while scheduling. It warns before quitting during an
-operation; forcing it to quit can leave a request's outcome uncertain.
-For an uncertain creation or playlist insertion, the app stops rather than
-risk a duplicate. If a creation was interrupted and you independently verify
-that the broadcast was not created, check the confirmation box and review
-again. Don't rely only on a temporarily missing API result. For an uncertain
-playlist insertion, verify the video is present in the selected playlist
-before retrying. Do not simply delete progress files. A lock file prevents simultaneous runs for
-the same event. If interrupted, check that no scheduler is running before
-removing a stale lock.
-
-The event name and session titles, start and end times identify saved progress.
-Changing those creates a different progress identity, so check existing
-broadcasts carefully before confirming. Progress is local to this computer.
+If a creation or playlist addition has an uncertain outcome, check YouTube
+before retrying. Confirm a broadcast was not created before using the retry
+confirmation; don't rely on a temporarily missing API result. For a playlist
+addition, verify whether the video is already in the playlist. Do not delete
+progress files to bypass this check. Progress is local to this computer;
+changing the event name, title or times creates a different progress identity.
+If a lock remains after interruption, confirm no scheduler is running before
+removing it. Old one-off scheduler progress cannot be imported; keep those files.
 
 ## Manage existing broadcasts
 
-Open **Manage broadcasts**, connect the intended channel and select **Load
-broadcasts**. The list includes broadcasts created outside this app. You can
-edit a broadcast's title, description and visibility, or change the start and
-end of an eligible upcoming broadcast. Times in this editor are UTC; an existing
-end time cannot be cleared there. YouTube may reject changes depending on the
-broadcast's state.
+Open **Manage broadcasts** and select **Load broadcasts**. You can edit
+titles, descriptions and visibility, or change the times of eligible upcoming
+broadcasts. Times here are UTC; an existing end time cannot be cleared.
 
-Delete requires typing `DELETE`. Deletion is permanent and may remove the
-associated YouTube video; check the broadcast carefully, especially if it is
-live or already completed. To delete several broadcasts, select them (or use
-**Select all**), choose **Delete selected**, and review the list before typing
-`DELETE`. Deletions run sequentially and stop on the first error; confirmed
-deletions remain deleted. If an outcome is uncertain, check YouTube before
-retrying. The app checks whether each broadcast changed since it was loaded
-before editing or deleting it. Refresh the list if asked.
-Changes or deletions do not update saved event progress. Review any affected
-event again before scheduling; the app may stop if saved progress no longer
-matches YouTube.
+To delete one or more broadcasts, select them, review the list and type
+`DELETE`. **Deletion is permanent and may also delete the YouTube video.**
+Bulk deletion stops on the first error; check YouTube before retrying an
+uncertain deletion. Refresh if the app reports a broadcast has changed.
+Edits and deletions do not update saved event progress, so review affected
+events again before scheduling.
 
 ## Automate weekly services with Google Sheets
 
-The optional [weekly-services Apps Script](apps-script/weekly-services/Code.gs)
-runs independently of the desktop app. It reads a sheet with `Date`, `Time`,
-`Hymn(s)`, `Sermon Title` and `Speaker` columns. A row is eligible once its
-title and speaker are filled in. It uses the sermon title as the broadcast
-title and fills the `Speaker:` and `Hymns:` lines in the description template
-in cell `A2`. The template's first line may be `YouTube Description Template`.
-Dates must be displayed as `DD/MM/YY` or `DD/MM/YYYY`, and times as `HH:mm` or
-`h:mm am/pm`. The spreadsheet's time zone is used, including daylight saving;
-ambiguous or nonexistent times stop the sync.
+This optional script runs in Google, separately from the desktop app. It
+checks the sheet about every 15 minutes, even when your computer is off.
 
-The script checks every 15 minutes; triggers are approximate and subject to
-Google's quotas and outages. It creates eligible future broadcasts with no
-scheduled end time, using one reusable stream, auto-start and auto-stop.
-Auto-stop ends the broadcast after YouTube detects that the feed has stopped;
-brief interruptions can therefore end a service. A shared stream key with
-auto-start can start the wrong broadcast: test the configuration carefully.
-Existing broadcasts keep their auto-start, auto-stop and scheduled-end settings.
-No custom thumbnail or playlist is applied.
+When a future row has both a sermon title and speaker, the script schedules
+or updates a broadcast. It uses the sermon title for the video and the
+description in cell `A2`, filling in the speaker and hymns. The next managed
+service is public; later ones are unlisted. If a service is late, it stays
+public until it goes live or you resolve it manually.
 
-The next managed upcoming service is public and later managed services are
-unlisted. A late service remains the next service until it goes live or is
-resolved manually. Live and completed broadcasts are not changed. This does
-not alter unrelated broadcasts. Visibility changes are not guaranteed during
-an outage, error or quota exhaustion; monitor the automation. **Live chat
-cannot be disabled through the documented YouTube API** and must still be
-disabled in YouTube Studio.
+**Before using it:**
 
-### Set up
+- **Live chat must still be disabled in YouTube Studio.** The API cannot
+  disable it. The script does not set a custom thumbnail or playlist.
+- New broadcasts share one reusable stream and have auto-start and auto-stop
+  enabled, with no scheduled end time. A shared key can start the wrong
+  broadcast; a brief feed interruption can stop it. Test carefully.
+- Google's triggers, quotas and outages can delay or stop updates. Monitor
+  **Executions** and set up failure notifications under **Triggers**.
 
-1. Use an account with edit access to the spreadsheet and access to the
-   intended YouTube channel. Check **File → Settings** in the spreadsheet:
-   its time zone must match the service times, for example `Europe/London`.
-2. With the timetable tab active, open **Extensions → Apps Script**. Add the
-   contents of [Code.gs](apps-script/weekly-services/Code.gs) as a new script
-   file. Keep the spreadsheet open and launch the editor from it, as setup
-   dialogs require the spreadsheet's UI. Do not overwrite any existing scripts. Enable the **YouTube Data API
-   v3** advanced service; if using a standard Google Cloud project, enable
-   the API in that project too. The supplied
-   [manifest](apps-script/weekly-services/appsscript.json) shows the required
-   service and OAuth scopes; merge these into an existing manifest rather
-   than replacing other scopes or settings.
-3. Run `listWeeklySetupOptions`, authorize the correct channel and read the
-   execution log. Enter the channel ID and reusable stream **ID** in
-   `SETTINGS` at the top of the new script. Do not paste the secret stream key.
-   The template cell, category and audience setting are configurable there.
-4. With the timetable tab active, run `configureWeeklyServices`. Check the
-   reported channel, stream and time zone. Then run `previewWeeklyServices` and
-   inspect the execution log for titles, descriptions, times, visibility and
-   matches. Preview does not modify YouTube.
-5. Run `installWeeklySync` and confirm only after checking the preview. The
-   trigger runs under the authorizing account, even when the computer is off.
-   Monitor **Executions** and configure failure notifications in **Triggers**.
-   Run `stopWeeklySync` as the trigger creator to stop future automatic runs;
-   this does not change existing broadcasts.
+### 1. Prepare the sheet
 
-The script only adopts an existing upcoming broadcast when exactly one on the
-channel has the same start time and title. It stops on conflicts, external
-changes, missing broadcasts, changed start times or a previously managed row
-that becomes incomplete; it never deletes broadcasts. If a create, bind or
-update may have succeeded but its response was lost, it stops rather than
-retry blindly. Check YouTube independently, then run
-`resolvePendingWeeklyService` with the key shown in the error. Only choose
-`NOT CREATED` after verifying that no broadcast was created. Preview again
-before resuming. Keep the script project and its properties: they track
-managed broadcast IDs and protect against duplicates.
+Use an account that can edit the sheet and manage the YouTube channel. In
+**File → Settings**, set the time zone to the service time zone, such as
+`Europe/London`.
 
-The Apps Script editor and spreadsheet are separate from the desktop app.
-Anyone able to edit the script project may change the automation; restrict
-editing access to trusted people. The script does not read or store stream
-keys.
+The timetable must have these column headings: `Date`, `Time`, `Hymn(s)`,
+`Sermon Title` and `Speaker`. Display dates as `DD/MM/YY` or `DD/MM/YYYY`,
+and times as `HH:mm` or `h:mm am/pm`. Invalid or ambiguous times stop the sync.
+
+Put the default description in cell `A2`, with separate `Speaker:` and
+`Hymns:` lines. For example:
+
+```text
+Speaker:
+Hymns:
+
+Your usual description goes here.
+```
+
+### 2. Add the script
+
+1. Open the timetable tab. Choose **Extensions → Apps Script**, and keep the
+   spreadsheet open while setting up.
+2. In the Apps Script editor, add a new script file and copy in the contents
+   of [Code.gs](apps-script/weekly-services/Code.gs). Don't overwrite existing
+   scripts.
+3. Next to **Services**, click **+**, add **YouTube Data API v3**, and save.
+   If the script uses a standard Google Cloud project, enable YouTube Data
+   API v3 in that project too.
+4. If the project already specifies `oauthScopes` in its manifest, add the
+   missing scopes from [appsscript.json](apps-script/weekly-services/appsscript.json)
+   without removing existing scopes or settings. To find the manifest, turn on
+   **Show "appsscript.json" manifest file in editor** in **Project Settings**.
+
+### 3. Connect and preview
+
+For each function below, select its name in the Apps Script editor's function
+dropdown and click **Run**. Approve Google's authorization prompts when
+asked. Setup dialogs appear in the spreadsheet.
+
+1. Run `listWeeklySetupOptions`. In the **Execution log**, find the intended
+   channel ID and reusable stream ID. If no reusable stream appears, create
+   one in YouTube Studio first.
+2. At the top of the script, paste those IDs between the quotes after
+   `channelId:` and `streamId:`, then save. Use the stream **ID**, not the
+   secret stream key.
+3. Select the timetable tab in the spreadsheet, then run
+   `configureWeeklyServices`. Check the displayed stream and time zone.
+4. Run `previewWeeklyServices`. Check the **Execution log** for each title,
+   description, time, visibility and proposed action. Preview changes nothing
+   on YouTube. New rows without both a title and speaker are skipped; an empty
+   preview is expected if none are ready. A previously managed row becoming
+   incomplete stops the sync instead.
+5. Once the preview is correct, run `installWeeklySync` and confirm in the
+   spreadsheet. The trigger runs under the account that installed it.
+
+The script has only been tested with simulated YouTube responses, not a live
+account. Check the first broadcasts in YouTube Studio.
+
+### Stop or fix the automation
+
+To stop automatic updates, the person who installed the trigger can run
+`stopWeeklySync`. Existing broadcasts are left unchanged.
+
+The script never deletes broadcasts. It only adopts an existing upcoming
+broadcast if exactly one has the same title and start time. It stops on
+conflicts, external changes, removed or retimed rows, or an incomplete
+previously managed row. Check **Executions** and review the sheet and YouTube
+before resuming. Live and completed broadcasts are not changed.
+
+If an error says an operation is uncertain, check YouTube independently,
+then run `resolvePendingWeeklyService` and enter the key from the error.
+Only enter `NOT CREATED` after verifying no broadcast was created. Preview
+again before resuming; don't delete the script's properties, which protect
+against duplicates. Limit script-project editing access to trusted people.
 
 ## Thumbnail and rate limits
 
-Thumbnail uploads can be deferred while broadcasts are scheduled. To upload
-later, select the image again, clear **Defer thumbnail uploads** and review a
-new plan. Previously uploaded thumbnails recorded by this app are not uploaded
-again unless the image changes. Thumbnails uploaded by other tools cannot be
-identified as the same image, so review any additional uploads.
-Selected PNG or JPEG files can total at most 10 MiB per review, including the
-default and each custom session image.
+In the desktop scheduler, select **Defer thumbnail uploads** to schedule
+first. To upload later, select the image again, clear that option and review a
+new plan. Selected PNG and JPEG files can total at most 10 MiB per review.
+The app cannot identify matching thumbnails uploaded by other tools.
 
-YouTube can rate-limit either broadcast creation or thumbnail uploads.
-Rate-limit errors stop the job; retry only after YouTube permits it. The API
-does not expose Studio's **Reuse settings** feature for reusing a thumbnail,
-and live chat cannot be disabled through the documented broadcast API.
+YouTube can rate-limit broadcast creation and thumbnail uploads. If that
+happens, wait until YouTube permits another attempt.
 
 ## Tests
 
@@ -282,10 +223,14 @@ npm test
 
 Tests use simulated YouTube responses and never create broadcasts.
 
-## Releases
+## Build and release
+
+Run `npm run package` to build an installer or archive in `dist/`, or
+`npm run package:dir` for an unpacked local build. Builds are not signed or
+notarized by default. The interface follows the
+[TJC identity guidelines](https://identity.tjc.org/); bundled fonts include
+their SIL Open Font Licenses.
 
 Push a tag matching the version in `package.json` (for example `v1.0.0`) to
-run lint and tests, package macOS, Windows and Linux builds, and publish a
-GitHub release. Tags containing a hyphen produce a prerelease. The workflow
-does not sign or notarize the builds; configure platform signing separately
-before distributing them where trusted installers are required.
+run checks, build for macOS, Windows and Linux, and publish a GitHub release.
+Tags containing a hyphen produce a prerelease.

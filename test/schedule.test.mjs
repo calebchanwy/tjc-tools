@@ -3,9 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtempSync, readFileSync, rmSync, rmdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { execFileSync } from 'node:child_process'
 import { parseCSV } from '../public/csv.mjs'
-import { sessions as amtcSessions } from '../amtc-schedule.mjs'
 import { matchBroadcasts, preparePlan, runPlan, validateEvent } from '../schedule.mjs'
 import { createYouTubeClient, YouTubeApiError } from '../youtube.mjs'
 
@@ -247,20 +245,4 @@ test('an uncertain playlist addition is never silently repeated', async () => {
     await runPlan('token', resumed, directory, null, () => {}, api)
     assert.equal(api.broadcasts.length, 2)
   })
-})
-
-test('AMTC example preserves the original 50 titles and start times', () => {
-  const rows = parseCSV(readFileSync(new URL('../examples/amtc-2027.csv', import.meta.url), 'utf8'))
-  const input = { ...event(rows), name: 'AMTC 2027' }
-  const result = validateEvent(input, referenceTime)
-  const preview = execFileSync(process.execPath, [new URL('../amtc-schedule.mjs', import.meta.url).pathname, '--preview'], { encoding: 'utf8' })
-    .split('\n').filter(line => line.startsWith('2027-'))
-  assert.equal(result.sessions.length, 50)
-  for (let i = 0; i < 50; i++) {
-    assert.ok(preview[i].includes(result.sessions[i].title))
-    assert.equal(preview[i].slice(0, 20), result.sessions[i].start.replace('.000Z', 'Z'))
-    assert.equal(amtcSessions[i].description, amtcSessions[i].speaker === 'Not specified'
-      ? 'Africa Ministry Training Course 2027'
-      : `Africa Ministry Training Course 2027 | Speaker: ${amtcSessions[i].speaker}`)
-  }
 })

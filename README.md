@@ -125,9 +125,8 @@ correct channel and playlist. If you want the earlier auto-start behaviour
 for new broadcasts, enable it explicitly and review the shared-key warning.
 Review the plan before confirming; it will identify existing broadcasts by
 title and start time.
-The previous one-off [amtc-schedule.mjs](amtc-schedule.mjs) remains available
-and uses its own progress file. The desktop app does not import that file; it
-checks YouTube for existing broadcasts. Keep any old progress file.
+The desktop app does not import progress files from the retired one-off
+scheduler; it checks YouTube for existing broadcasts. Keep any old progress file.
 
 ## Review, schedule and resume
 

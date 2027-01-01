@@ -18,9 +18,11 @@
       <nav aria-label="Tools">
         <span class="nav-title">Workspace</span>
         <a href="#overview" data-view="overview"><span>01</span> All tools</a>
-        <span class="nav-title nav-group">YouTube scheduler</span>
-        <a href="#scheduler" data-view="scheduler"><span>02</span> Schedule sessions</a>
-        <a href="#broadcasts" data-view="broadcasts"><span>03</span> Manage broadcasts</a>
+        <span class="nav-title nav-group">Tools</span>
+        <a href="#broadcasts" data-view="broadcasts"><span>02</span> Manage broadcasts</a>
+        <a href="#scheduler" data-view="scheduler"><span>03</span> Scheduler</a>
+        <span class="nav-title nav-group">Preferences</span>
+        <a href="#settings" data-view="settings"><span>04</span> Settings</a>
       </nav>
       <p class="sidebar-note">Practical tools for ministry, together in one place.</p>
     </aside>
@@ -35,10 +37,16 @@
           <div class="header-mark" aria-hidden="true"><span></span><span></span><span></span></div>
         </header>
         <div class="tools-grid">
+          <a class="tool-card" href="#broadcasts">
+            <span class="tool-card-label">YouTube live</span>
+            <h2>Manage broadcasts</h2>
+            <p>View, edit and delete broadcasts on your connected channel.</p>
+            <span class="tool-card-action">Manage broadcasts <span aria-hidden="true">→</span></span>
+          </a>
           <a class="tool-card" href="#scheduler">
             <span class="tool-card-label">YouTube live</span>
-            <h2>Stream scheduler</h2>
-            <p>Plan sessions, schedule broadcasts and manage existing streams.</p>
+            <h2>Scheduler</h2>
+            <p>Plan sessions and schedule broadcasts for your events.</p>
             <span class="tool-card-action">Open scheduler <span aria-hidden="true">→</span></span>
           </a>
         </div>
@@ -46,18 +54,19 @@
       <div id="scheduler-tool" hidden>
       <header class="page-header">
         <div>
-          <p class="product-label">YouTube live</p>
-          <h1>Stream scheduler</h1>
-          <p>Bring your sessions together and get ready to go live.</p>
+          <p id="workspace-label" class="product-label">YouTube live</p>
+          <h1 id="workspace-title">Scheduler</h1>
+          <p id="workspace-description">Bring your sessions together and get ready to go live.</p>
         </div>
         <div class="header-mark" aria-hidden="true"><span></span><span></span><span></span></div>
       </header>
 
       <div class="content">
-        <section id="connection" aria-labelledby="connection-title">
+        <p id="connection-reminder" class="notice" hidden>Connect your YouTube account in <a href="#settings">Settings</a> to use this tool.</p>
+        <section id="connection" aria-labelledby="connection-title" hidden>
           <div class="section-intro">
-            <div><p class="step-label">Step 1</p><h2 id="connection-title">Connect YouTube</h2></div>
-            <p>Sign in to the channel where you want to schedule your broadcasts.</p>
+            <div><p class="step-label">Account</p><h2 id="connection-title">YouTube connection</h2></div>
+            <p>Sign in to the channel used by the YouTube tools.</p>
           </div>
           <div class="connection-panel">
             <div class="connection-copy">
@@ -66,8 +75,12 @@
               </span>
               <div><strong>Your channel</strong><p id="account" role="status">Not connected.</p></div>
             </div>
-            <button id="connect" type="button">Sign in with Google</button>
+            <div class="toolbar-group">
+              <button id="connect" type="button">Sign in with Google</button>
+              <button id="signout" type="button" class="secondary">Sign out</button>
+            </div>
           </div>
+          <p id="session-notice" class="session-notice" role="status"></p>
           <details class="setup">
             <summary>Google app setup</summary>
             <p>The app needs a Google OAuth desktop client configured once. Change it here if you move or replace the client file.</p>
@@ -77,7 +90,7 @@
 
         <section id="event" aria-labelledby="event-title">
           <div class="section-intro">
-            <div><p class="step-label">Step 2</p><h2 id="event-title">Event details</h2></div>
+            <div><p class="step-label">Step 1</p><h2 id="event-title">Event details</h2></div>
             <p>These settings apply across your sessions. You can review everything before scheduling.</p>
           </div>
           <div class="grid">
@@ -107,7 +120,7 @@
 
         <section id="session-section" aria-labelledby="sessions-title">
           <div class="section-intro">
-            <div><p class="step-label">Step 3</p><h2 id="sessions-title">Sessions</h2></div>
+            <div><p class="step-label">Step 2</p><h2 id="sessions-title">Sessions</h2></div>
             <p>Enter local times in the selected time zone. Topics are numbered separately.</p>
           </div>
           <div class="session-toolbar">
@@ -131,7 +144,7 @@
 
         <section id="review-section" aria-labelledby="review-title">
           <div class="section-intro">
-            <div><p class="step-label">Step 4</p><h2 id="review-title">Review and schedule</h2></div>
+            <div><p class="step-label">Step 3</p><h2 id="review-title">Review and schedule</h2></div>
             <p>We'll check for existing broadcasts and show you the changes before anything is scheduled.</p>
           </div>
           <div class="review-box">

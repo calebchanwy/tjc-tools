@@ -10,13 +10,28 @@ let authPending = false
 let managementBusy = false
 let editingBroadcast = null
 let deletingBroadcast = null
+let connected = false
+let signInInProgress = false
 
 function showView() {
-  const view = ['scheduler', 'broadcasts'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
+  const view = ['scheduler', 'broadcasts', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
   $('tool-home').hidden = view !== 'overview'
   $('scheduler-tool').hidden = view === 'overview'
+  $('connection').hidden = view !== 'settings'
+  $('connection-reminder').hidden = connected || !['scheduler', 'broadcasts'].includes(view)
   for (const id of ['event', 'session-section', 'review-section']) $(id).hidden = view !== 'scheduler'
   $('broadcast-section').hidden = view !== 'broadcasts'
+  const headings = {
+    scheduler: ['YouTube live', 'Scheduler', 'Bring your sessions together and get ready to go live.'],
+    broadcasts: ['YouTube live', 'Manage broadcasts', 'Review and manage broadcasts on your channel.'],
+    settings: ['Your workspace', 'Settings', 'Manage connections for your tools.']
+  }
+  if (headings[view]) {
+    const [label, title, description] = headings[view]
+    $('workspace-label').textContent = label
+    $('workspace-title').textContent = title
+    $('workspace-description').textContent = description
+  }
   document.querySelectorAll('[data-view]').forEach(link => {
     if (link.dataset.view === view) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
@@ -51,7 +66,7 @@ function clearBroadcasts() {
   editingBroadcast = null
   $('broadcast-editor').hidden = true
   $('broadcast-list').replaceChildren()
-  $('broadcast-count').textContent = lastAccount ? 'Load broadcasts to see your channel.' : 'Connect a channel, then load its broadcasts.'
+  $('broadcast-count').textContent = lastAccount ? 'Load broadcasts to see your channel.' : 'Connect a channel in Settings, then load its broadcasts.'
 }
 
 function utcInput(value) {
@@ -303,6 +318,9 @@ function setStreams(account) {
 async function poll() {
   try {
     const result = await api('/api/status')
+    connected = !!result.account
+    if (connected || result.job.status === 'error') signInInProgress = false
+    showView()
     const id = result.account?.channel.id ?? ''
     if (id !== lastAccount) {
       lastAccount = id
@@ -315,9 +333,14 @@ async function poll() {
         $('account').textContent = 'Not connected.'
       }
     }
-    if (result.job.messages.length) $('progress').textContent = result.job.messages.join('\n')
+    $('progress').textContent = result.job.messages.join('\n')
+    if (result.restoring) $('account').textContent = 'Restoring your sign-in...'
+    else if (!result.account && !authPending) $('account').textContent = signInInProgress ? 'Finish signing in in your browser.' : 'Not connected.'
+    $('session-notice').textContent = result.sessionNotice ?? ''
+    $('connect').textContent = connected ? 'Switch Google account' : 'Sign in with Google'
     $('connect').disabled = result.busy || authPending
     $('configure').disabled = result.busy || authPending
+    $('signout').disabled = result.busy || authPending
     $('review').disabled = result.busy
     $('run').disabled = result.busy
     $('refresh-broadcasts').disabled = result.busy || managementBusy || !result.account
@@ -344,6 +367,7 @@ $('connect').addEventListener('click', async () => {
     clearBroadcasts()
     const result = await api('/api/auth', {})
     if (result.url) window.open(result.url, '_blank', 'noopener,noreferrer')
+    signInInProgress = true
     $('account').textContent = 'Finish signing in in your browser.'
     lastAccount = ''
     invalidate()
@@ -352,6 +376,24 @@ $('connect').addEventListener('click', async () => {
     $('connect').disabled = false
     $('configure').disabled = false
   }
+})
+
+$('signout').addEventListener('click', async () => {
+  if (authPending) return
+  authPending = true
+  try {
+    message('')
+    await api('/api/signout', {})
+    connected = false
+    signInInProgress = false
+    lastAccount = ''
+    $('account').textContent = 'Not connected.'
+    $('session-notice').textContent = 'Signed out on this device.'
+    $('stream').replaceChildren(new Option('Connect an account first', ''))
+    clearBroadcasts()
+    invalidate()
+    showView()
+  } catch (error) { message(error.message) } finally { authPending = false }
 })
 
 $('configure').addEventListener('click', async () => {

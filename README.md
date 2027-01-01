@@ -19,8 +19,9 @@ npm install
 npm start
 ```
 
-Choose **Stream scheduler** from the tools overview. Google sign-in opens in your usual
-browser; return to the app after signing in. The app uses a private local
+Choose **Scheduler** or **Manage broadcasts** from the tools overview. Connect
+YouTube in **Settings**. Google sign-in opens in your usual browser; return to
+the app after signing in. The app uses a private local
 server for its interface. Don't use it on an untrusted computer.
 
 To build a distributable for your current operating system:
@@ -41,7 +42,7 @@ for local testing instead, run `npm run package:dir`.
 2. Configure the OAuth consent screen. If the app is in testing, add the Google
    account you will use as a test user.
 3. Create an OAuth client of type **Desktop app** and download its JSON file.
-4. Select **Sign in with Google**. If prompted on first use, choose the
+4. Open **Settings** and select **Sign in with Google**. If prompted on first use, choose the
    downloaded client file. Sign in as the owner of the intended YouTube
    channel in your browser, then return to the app.
 
@@ -55,9 +56,19 @@ The desktop app uses Electron's system-aware network stack, including its
 certificate and proxy settings. If sign-in still fails, check your network's
 proxy and trusted certificates; certificate verification remains enabled.
 It stores the client file path in `~/.tjc-tools/oauth-client-path.json` but
-does not copy the client credentials. Credentials and access tokens are held
-in memory only. Do not commit the client JSON or share it. Sign in again after
-restarting or if the access token expires.
+does not copy the client credentials. Access tokens are held in memory. The
+desktop app saves a Google refresh token encrypted using the operating system's
+credential storage, so it can restore sign-in and renew access. Sign in once
+again after updating from a version that did not remember sign-ins. If secure
+storage is unavailable, the app warns you and keeps the sign-in only until it
+closes. On Linux, an available system keyring is required; the insecure
+`basic_text` backend is not used. macOS may ask for Keychain access, especially
+when using unsigned builds. Google can expire or revoke refresh tokens (including
+tokens for apps in testing), requiring sign-in again.
+
+Use **Sign out** in Settings to remove the saved sign-in from this device. This
+does not revoke the app's Google permissions; manage those in your Google
+Account. Do not commit the client JSON or share it.
 Your channel must have a reusable stream key configured in YouTube Studio.
 The app lists stream names and IDs, not secret stream keys.
 

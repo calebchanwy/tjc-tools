@@ -99,6 +99,8 @@ section + section { border-top: 1px solid var(--line); }
 .setup summary::before { content: "+ "; }
 .setup[open] summary::before { content: "- "; }
 .setup p { max-width: 65ch; margin: .7rem 0; }
+.session-notice { margin: .7rem 0 0; font-size: .82rem; }
+.session-notice:empty { display: none; }
 .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1.25rem 1rem; }
 label { display: block; font-weight: 650; font-size: .85rem; }
 input:not([type="checkbox"]), select, textarea {

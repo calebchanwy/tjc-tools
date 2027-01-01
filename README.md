@@ -185,6 +185,79 @@ Changes or deletions do not update saved event progress. Review any affected
 event again before scheduling; the app may stop if saved progress no longer
 matches YouTube.
 
+## Automate weekly services with Google Sheets
+
+The optional [weekly-services Apps Script](apps-script/weekly-services/Code.gs)
+runs independently of the desktop app. It reads a sheet with `Date`, `Time`,
+`Hymn(s)`, `Sermon Title` and `Speaker` columns. A row is eligible once its
+title and speaker are filled in. It uses the sermon title as the broadcast
+title and fills the `Speaker:` and `Hymns:` lines in the description template
+in cell `A2`. The template's first line may be `YouTube Description Template`.
+Dates must be displayed as `DD/MM/YY` or `DD/MM/YYYY`, and times as `HH:mm` or
+`h:mm am/pm`. The spreadsheet's time zone is used, including daylight saving;
+ambiguous or nonexistent times stop the sync.
+
+The script checks every 15 minutes; triggers are approximate and subject to
+Google's quotas and outages. It creates eligible future broadcasts with no
+scheduled end time, using one reusable stream, auto-start and auto-stop.
+Auto-stop ends the broadcast after YouTube detects that the feed has stopped;
+brief interruptions can therefore end a service. A shared stream key with
+auto-start can start the wrong broadcast: test the configuration carefully.
+Existing broadcasts keep their auto-start, auto-stop and scheduled-end settings.
+No custom thumbnail or playlist is applied.
+
+The next managed upcoming service is public and later managed services are
+unlisted. A late service remains the next service until it goes live or is
+resolved manually. Live and completed broadcasts are not changed. This does
+not alter unrelated broadcasts. Visibility changes are not guaranteed during
+an outage, error or quota exhaustion; monitor the automation. **Live chat
+cannot be disabled through the documented YouTube API** and must still be
+disabled in YouTube Studio.
+
+### Set up
+
+1. Use an account with edit access to the spreadsheet and access to the
+   intended YouTube channel. Check **File → Settings** in the spreadsheet:
+   its time zone must match the service times, for example `Europe/London`.
+2. With the timetable tab active, open **Extensions → Apps Script**. Add the
+   contents of [Code.gs](apps-script/weekly-services/Code.gs) as a new script
+   file. Keep the spreadsheet open and launch the editor from it, as setup
+   dialogs require the spreadsheet's UI. Do not overwrite any existing scripts. Enable the **YouTube Data API
+   v3** advanced service; if using a standard Google Cloud project, enable
+   the API in that project too. The supplied
+   [manifest](apps-script/weekly-services/appsscript.json) shows the required
+   service and OAuth scopes; merge these into an existing manifest rather
+   than replacing other scopes or settings.
+3. Run `listWeeklySetupOptions`, authorize the correct channel and read the
+   execution log. Enter the channel ID and reusable stream **ID** in
+   `SETTINGS` at the top of the new script. Do not paste the secret stream key.
+   The template cell, category and audience setting are configurable there.
+4. With the timetable tab active, run `configureWeeklyServices`. Check the
+   reported channel, stream and time zone. Then run `previewWeeklyServices` and
+   inspect the execution log for titles, descriptions, times, visibility and
+   matches. Preview does not modify YouTube.
+5. Run `installWeeklySync` and confirm only after checking the preview. The
+   trigger runs under the authorizing account, even when the computer is off.
+   Monitor **Executions** and configure failure notifications in **Triggers**.
+   Run `stopWeeklySync` as the trigger creator to stop future automatic runs;
+   this does not change existing broadcasts.
+
+The script only adopts an existing upcoming broadcast when exactly one on the
+channel has the same start time and title. It stops on conflicts, external
+changes, missing broadcasts, changed start times or a previously managed row
+that becomes incomplete; it never deletes broadcasts. If a create, bind or
+update may have succeeded but its response was lost, it stops rather than
+retry blindly. Check YouTube independently, then run
+`resolvePendingWeeklyService` with the key shown in the error. Only choose
+`NOT CREATED` after verifying that no broadcast was created. Preview again
+before resuming. Keep the script project and its properties: they track
+managed broadcast IDs and protect against duplicates.
+
+The Apps Script editor and spreadsheet are separate from the desktop app.
+Anyone able to edit the script project may change the automation; restrict
+editing access to trusted people. The script does not read or store stream
+keys.
+
 ## Thumbnail and rate limits
 
 Thumbnail uploads can be deferred while broadcasts are scheduled. To upload

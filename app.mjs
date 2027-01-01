@@ -7,7 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { inspectAccount, preparePlan, runPlan } from './schedule.mjs'
 import { createYouTubeClient } from './youtube.mjs'
-import { deleteBroadcast, listBroadcasts, updateBroadcast } from './broadcasts.mjs'
+import { deleteBroadcast, deleteBroadcasts, listBroadcasts, updateBroadcast } from './broadcasts.mjs'
 import { extractPdfTimetable } from './pdf-timetable.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
@@ -320,11 +320,14 @@ async function handle(req, res) {
     return
   }
   if (!token || !account) { send(res, 401, { error: 'Connect a YouTube account first.' }); return }
-  if (['/api/broadcasts/list', '/api/broadcasts/update', '/api/broadcasts/delete'].includes(url.pathname)) {
+  if (['/api/broadcasts/list', '/api/broadcasts/update', '/api/broadcasts/delete', '/api/broadcasts/delete-bulk'].includes(url.pathname)) {
     busy = true
     try {
       if (url.pathname === '/api/broadcasts/list') {
         send(res, 200, { broadcasts: await listBroadcasts(token, account.channel.id, youtubeApi) })
+      } else if (url.pathname === '/api/broadcasts/delete-bulk') {
+        plan = null
+        send(res, 200, await deleteBroadcasts(token, account.channel.id, input, youtubeApi))
       } else {
         plan = null
         if (url.pathname === '/api/broadcasts/update') await updateBroadcast(token, account.channel.id, input, youtubeApi)

@@ -29,11 +29,15 @@ export async function listBroadcasts(token, channelId, api) {
   return items.map(item => details(item, channelId))
 }
 
-async function currentBroadcast(token, channelId, input, api) {
+function validateSelection(input) {
   if (!input || typeof input.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(input.id) ||
       typeof input.revision !== 'string' || !/^[a-f0-9]{64}$/.test(input.revision)) {
     throw new Error('Select a broadcast from the current list.')
   }
+}
+
+async function currentBroadcast(token, channelId, input, api) {
+  validateSelection(input)
   const result = await api.request(token, endpoint, { part: 'snippet,status', id: input.id })
   if (!Array.isArray(result.items) || result.items.length !== 1) throw new Error('Broadcast not found. Refresh the list.')
   const current = details(result.items[0], channelId)
@@ -85,4 +89,25 @@ export async function deleteBroadcast(token, channelId, input, api) {
   if (input?.confirmation !== 'DELETE') throw new Error('Type DELETE to confirm deletion.')
   const current = await currentBroadcast(token, channelId, input, api)
   await api.request(token, endpoint, { id: current.id }, { method: 'DELETE' })
+}
+
+export async function deleteBroadcasts(token, channelId, input, api) {
+  if (input?.confirmation !== 'DELETE') throw new Error('Type DELETE to confirm deletion.')
+  if (!Array.isArray(input.broadcasts) || !input.broadcasts.length) throw new Error('Select at least one broadcast.')
+  const ids = new Set()
+  for (const broadcast of input.broadcasts) {
+    validateSelection(broadcast)
+    if (ids.has(broadcast.id)) throw new Error('A broadcast was selected more than once.')
+    ids.add(broadcast.id)
+  }
+  const deleted = []
+  for (const broadcast of input.broadcasts) {
+    try {
+      await deleteBroadcast(token, channelId, { ...broadcast, confirmation: input.confirmation }, api)
+      deleted.push(broadcast.id)
+    } catch (error) {
+      return { deleted, stopped: { id: broadcast.id, error: error.message } }
+    }
+  }
+  return { deleted, stopped: null }
 }

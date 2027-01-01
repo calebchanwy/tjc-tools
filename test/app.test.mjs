@@ -206,6 +206,13 @@ for (const mode of ['standalone', 'injected']) test(`${mode} app signs in, revie
     writeFileSync(statePath, JSON.stringify(state))
     assert.equal((await post('/api/run', { event: customEvent })).status, 202)
     assert.match((await waitForJob()).messages.at(-1), /changed/)
+    const existing = (await (await post('/api/broadcasts/list', {})).json()).broadcasts
+    assert.equal(existing.length, 2)
+    assert.equal((await post('/api/broadcasts/delete-bulk', { broadcasts: existing, confirmation: 'delete' })).status, 400)
+    assert.equal((await post('/api/broadcasts/delete-bulk', { broadcasts: [existing[0], existing[0]], confirmation: 'DELETE' })).status, 400)
+    const deletion = await (await post('/api/broadcasts/delete-bulk', { broadcasts: existing, confirmation: 'DELETE' })).json()
+    assert.deepEqual(deletion, { deleted: existing.map(broadcast => broadcast.id), stopped: null })
+    assert.deepEqual((await (await post('/api/broadcasts/list', {})).json()).broadcasts, [])
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

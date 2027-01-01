@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { deleteBroadcast, listBroadcasts, updateBroadcast } from '../broadcasts.mjs'
+import { deleteBroadcast, deleteBroadcasts, listBroadcasts, updateBroadcast } from '../broadcasts.mjs'
 
 function fixture() {
   const start = new Date(Date.now() + 30 * 86400000).toISOString()
@@ -63,4 +63,37 @@ test('upcoming broadcasts can be rescheduled without adding an absent end time',
   item.snippet.scheduledStartTime = '1970-01-01T00:00:00Z'
   const [unscheduled] = await listBroadcasts('token', 'channel', api)
   await assert.rejects(updateBroadcast('token', 'channel', { ...unscheduled, start }, api), /schedule.*cannot be changed/)
+})
+
+test('bulk deletion validates selection and stops after an uncertain deletion', async () => {
+  const { item } = fixture()
+  const items = ['one', 'two', 'three'].map(id => ({ ...structuredClone(item), id }))
+  const attempted = []
+  const api = {
+    async listAll() { return structuredClone(items) },
+    async request(_token, _endpoint, params, options = {}) {
+      if (!options.method) return { items: items.filter(entry => entry.id === params.id).map(entry => structuredClone(entry)) }
+      attempted.push(params.id)
+      if (params.id === 'two') throw new Error('connection lost')
+      return {}
+    }
+  }
+  const broadcasts = await listBroadcasts('token', 'channel', api)
+  await assert.rejects(deleteBroadcasts('token', 'channel', { broadcasts, confirmation: 'delete' }, api), /Type DELETE/)
+  await assert.rejects(deleteBroadcasts('token', 'channel', { broadcasts: [broadcasts[0], broadcasts[0]], confirmation: 'DELETE' }, api), /more than once/)
+  await assert.rejects(deleteBroadcasts('token', 'channel', { broadcasts: [broadcasts[0], { id: 'bad' }], confirmation: 'DELETE' }, api), /current list/)
+  assert.deepEqual(attempted, [])
+  const result = await deleteBroadcasts('token', 'channel', { broadcasts, confirmation: 'DELETE' }, api)
+  assert.deepEqual(result, { deleted: ['one'], stopped: { id: 'two', error: 'connection lost' } })
+  assert.deepEqual(attempted, ['one', 'two'])
+})
+
+test('bulk deletion rejects a changed broadcast before deleting it', async () => {
+  const { item, calls, api } = fixture()
+  const [selected] = await listBroadcasts('token', 'channel', api)
+  item.snippet.title = 'Changed elsewhere'
+  const result = await deleteBroadcasts('token', 'channel', { broadcasts: [selected], confirmation: 'DELETE' }, api)
+  assert.deepEqual(result.deleted, [])
+  assert.match(result.stopped.error, /changed since it was loaded/)
+  assert.equal(calls.filter(call => call.options.method === 'DELETE').length, 0)
 })

@@ -17,6 +17,7 @@ function formatDate(date, timezone, pattern) {
     hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZoneName: 'shortOffset'
   })
   const parts = Object.fromEntries(formatter.formatToParts(date).map(part => [part.type, part.value]))
+  if (pattern === 'yyyy') return parts.year
   if (pattern === 'Z') {
     const match = /^GMT(?:(\+|-)(\d{1,2})(?::(\d{2}))?)?$/.exec(parts.timeZoneName)
     if (!match) throw new Error('Unsupported mock timezone')
@@ -37,7 +38,7 @@ function fixture() {
     ['02/01/27', '2:50 pm', '', 'Second sermon', 'Speaker Two'],
     ['08/01/27', '8:00 pm', '', '', '']
   ]
-  const setup = { spreadsheetId: 'sheet', sheetId: 7, timezone: 'Europe/London', channelId, streamId: 'stream' }
+  const setup = { spreadsheetId: 'sheet', sheetId: 7, timezone: 'Europe/London', channelId, streamId: 'stream', yearTabs: true }
   const saved = new Map([['weekly/setup', JSON.stringify(setup)]])
   const properties = {
     getProperty: key => saved.get(key) ?? null,
@@ -45,14 +46,23 @@ function fixture() {
     deleteProperty: key => saved.delete(key),
     getProperties: () => Object.fromEntries(saved)
   }
-  const sheet = {
-    getSheetId: () => 7,
-    getDataRange: () => ({ getDisplayValues: () => rows }),
-    getRange: () => ({ getDisplayValue: () => rows[1][0] })
+  const sheets = []
+  function addSheet(id, name, contents) {
+    const sheet = {
+      getSheetId: () => id,
+      getName: () => name,
+      getDataRange: () => ({ getDisplayValues: () => contents }),
+      getRange: () => ({ getDisplayValue: () => contents[1][0] })
+    }
+    sheets.push(sheet)
+    return sheet
   }
+  addSheet(7, '2027', rows)
   const spreadsheet = {
+    getId: () => 'sheet',
+    getActiveSheet: () => sheets[0],
     getSpreadsheetTimeZone: () => 'Europe/London',
-    getSheets: () => [sheet]
+    getSheets: () => sheets
   }
   const broadcasts = new Map()
   const calls = []
@@ -103,7 +113,8 @@ function fixture() {
   }
   const context = createContext({
     Date: Clock, YouTube: youtube, PropertiesService: { getScriptProperties: () => properties },
-    SpreadsheetApp: { openById: () => spreadsheet, getUi: () => ui },
+    SpreadsheetApp: { openById: () => spreadsheet, getActiveSpreadsheet: () => spreadsheet, getUi: () => ui },
+    ScriptApp: { getProjectTriggers: () => [] },
     LockService: { getScriptLock: () => ({
       tryLock: () => { if (locked) return false; locked = true; return true },
       releaseLock: () => { assert.equal(locked, true); locked = false }
@@ -114,9 +125,9 @@ function fixture() {
       computeDigest: (_algorithm, text) => [...createHash('sha256').update(text).digest()]
     }
   })
-  runInContext(`${source}\nglobalThis.testApi = { syncWeeklyServices, previewWeeklyServices, resolvePendingWeeklyService }`, context)
+  runInContext(`${source}\nglobalThis.testApi = { syncWeeklyServices, previewWeeklyServices, configureWeeklyServices, resolvePendingWeeklyService }`, context)
   return {
-    api: context.testApi, rows, broadcasts, calls, saved, now, promptAnswers, logs, youtube,
+    api: context.testApi, rows, sheets, addSheet, broadcasts, calls, saved, now, promptAnswers, logs, youtube,
     streamStatus: value => { streamStatus = value },
     loseCreateResponse: value => { loseCreateResponse = value }
   }
@@ -152,6 +163,87 @@ test('weekly sync creates once, updates sheet changes, and promotes the next ser
   f.api.syncWeeklyServices()
   assert.equal(first.status.privacyStatus, 'public')
   assert.equal(second.status.privacyStatus, 'public')
+})
+
+test('year tabs and special-event sessions share one chronological visibility queue', () => {
+  const f = fixture()
+  f.now.value = Date.parse('2027-12-30T12:00:00Z')
+  f.rows.splice(4, 3, ['31/12/27', '8:00 pm', '', 'Year-end service', 'Speaker One'])
+  const nextRows = [
+    ['Service Record'], [template], ['Timetable'], header,
+    ['01/01/28', '9:30 am', '12', 'Special event', 'Speaker Two'],
+    ['01/01/28', '10:30 am', '', 'Waiting for speaker', '']
+  ]
+  f.addSheet(8, '2028', nextRows)
+  f.addSheet(9, '2026', [['Historic layout']])
+  f.addSheet(10, 'Names - Dropdown', [['Unrelated data']])
+  f.sheets.reverse()
+  f.api.previewWeeklyServices()
+  assert.equal(f.calls.length, 0)
+  assert.match(f.logs.join('\n'), /Special event \(tab "2028", row 5\)/)
+  assert.match(f.logs.join('\n'), /Checked timetable tabs: 2028, 2027/)
+  f.api.syncWeeklyServices()
+  assert.equal(f.broadcasts.size, 2)
+  assert.equal(f.broadcasts.get('video1').status.privacyStatus, 'public')
+  assert.equal(f.broadcasts.get('video2').status.privacyStatus, 'unlisted')
+  assert.match(f.broadcasts.get('video2').snippet.description, /^Speaker: Speaker Two\nHymns: 12/)
+  f.broadcasts.get('video1').status.lifeCycleStatus = 'live'
+  f.api.syncWeeklyServices()
+  assert.equal(f.broadcasts.get('video2').status.privacyStatus, 'public')
+  assert.equal(f.broadcasts.size, 2)
+})
+
+test('duplicate start times across year tabs stop the sync before any writes', () => {
+  const f = fixture()
+  f.addSheet(8, '2028', [
+    ['Service Record'], [template], ['Timetable'], header,
+    ['02/01/27', '1:40 pm', '', 'Special event', 'Speaker Two']
+  ])
+  assert.throws(() => f.api.syncWeeklyServices(), /share start time/)
+  assert.equal(f.calls.length, 0)
+})
+
+test('new year tabs are discovered while legacy records and late services remain managed', () => {
+  const f = fixture()
+  f.rows.splice(4, 3, ['31/12/27', '8:00 pm', '', 'Year-end service', 'Speaker One'])
+  f.now.value = Date.parse('2027-12-30T12:00:00Z')
+  f.api.syncWeeklyServices()
+  const oldKey = [...f.saved.keys()].find(key => key.startsWith('weekly/service/'))
+  assert.match(oldKey, /^weekly\/service\/7\//)
+  f.addSheet(8, '2028', [
+    ['Service Record'], [template], ['Timetable'], header,
+    ['01/01/28', '9:30 am', '', 'Special event', 'Speaker Two']
+  ])
+  f.now.value = Date.parse('2028-01-01T00:30:00Z')
+  f.api.syncWeeklyServices()
+  assert.equal(f.broadcasts.size, 2)
+  assert.equal(f.broadcasts.get('video1').status.privacyStatus, 'public')
+  assert.equal(f.broadcasts.get('video2').status.privacyStatus, 'unlisted')
+  assert.ok(f.saved.has(oldKey))
+  f.sheets.pop()
+  assert.throws(() => f.api.syncWeeklyServices(), /managed timetable tab \(8\) no longer exists/)
+  assert.equal(f.broadcasts.size, 2)
+})
+
+test('upgrading a single-tab setup requires stopping its trigger before enabling year tabs', () => {
+  const f = fixture()
+  const setup = JSON.parse(f.saved.get('weekly/setup'))
+  delete setup.yearTabs
+  f.saved.set('weekly/setup', JSON.stringify(setup))
+  f.addSheet(8, '2028', [
+    ['Service Record'], [template], ['Timetable'], header,
+    ['01/01/28', '9:30 am', '', 'Special event', 'Speaker Two']
+  ])
+  f.api.syncWeeklyServices()
+  assert.equal(f.broadcasts.size, 2)
+  assert.match(f.logs.join('\n'), /Year-tab support is not enabled/)
+  f.saved.set('weekly/trigger', 'existing-trigger')
+  assert.throws(() => f.api.configureWeeklyServices(), /Stop the existing weekly sync trigger/)
+  assert.equal(JSON.parse(f.saved.get('weekly/setup')).yearTabs, undefined)
+  f.saved.delete('weekly/trigger')
+  f.api.configureWeeklyServices()
+  f.api.syncWeeklyServices()
+  assert.equal(f.broadcasts.size, 3)
 })
 
 test('sync stops before writes for incomplete, externally edited or ambiguous services', () => {

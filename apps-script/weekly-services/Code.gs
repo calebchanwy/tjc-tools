@@ -62,20 +62,32 @@ const WeeklyServiceSync = (() => {
     const sheet = spreadsheet.getActiveSheet()
     const setup = {
       spreadsheetId: spreadsheet.getId(), sheetId: sheet.getSheetId(),
-      timezone: spreadsheet.getSpreadsheetTimeZone(), channelId: SETTINGS.channelId, streamId: SETTINGS.streamId
+      timezone: spreadsheet.getSpreadsheetTimeZone(), channelId: SETTINGS.channelId, streamId: SETTINGS.streamId,
+      yearTabs: true
     }
-    const properties = PropertiesService.getScriptProperties()
-    const previous = properties.getProperty(SETUP_KEY)
-    if (previous && JSON.stringify(JSON.parse(previous)) !== JSON.stringify(setup)) {
-      throw new Error('This project is already configured for a different sheet, timezone, channel or stream. Use a separate script project.')
-    }
-    readRows_(sheet, setup.timezone)
-    properties.setProperty(SETUP_KEY, JSON.stringify(setup))
-    SpreadsheetApp.getUi().alert(`Configured "${sheet.getName()}" in ${setup.timezone} with reusable stream "${stream.snippet.title}". Run previewWeeklyServices next.`)
+    const lock = LockService.getScriptLock()
+    if (!lock.tryLock(1000)) throw new Error('Another weekly sync is running.')
+    try {
+      const properties = PropertiesService.getScriptProperties()
+      const raw = properties.getProperty(SETUP_KEY)
+      const previous = raw && JSON.parse(raw)
+      if (previous && ['spreadsheetId', 'sheetId', 'timezone', 'channelId', 'streamId']
+        .some(key => previous[key] !== setup[key])) {
+        throw new Error('This project is already configured for a different sheet, timezone, channel or stream. Use a separate script project.')
+      }
+      if (!previous?.yearTabs && (properties.getProperty(TRIGGER_KEY) ||
+          ScriptApp.getProjectTriggers().some(trigger => trigger.getHandlerFunction() === 'syncWeeklyServices'))) {
+        throw new Error('Stop the existing weekly sync trigger before enabling year tabs. Preview again before reinstalling it.')
+      }
+      readRows_(sheet, setup.timezone)
+      properties.setProperty(SETUP_KEY, JSON.stringify(setup))
+    } finally { lock.releaseLock() }
+    SpreadsheetApp.getUi().alert(`Configured "${sheet.getName()}" and year tabs in ${setup.timezone} with reusable stream "${stream.snippet.title}". Run previewWeeklyServices next.`)
   }
 
   function installWeeklySync() {
     const setup = loadSetup_()
+    if (!setup.yearTabs) throw new Error('Run configureWeeklyServices and preview the year tabs before installing the trigger.')
     const ui = SpreadsheetApp.getUi()
     const answer = ui.alert('Enable automatic scheduling?',
       `Every 15 minutes this script can create and update broadcasts on ${setup.channelId}. New broadcasts use auto-start, auto-stop and the same reusable stream. It cannot disable live chat. Review the preview first.`,
@@ -122,14 +134,28 @@ const WeeklyServiceSync = (() => {
     return setup
   }
 
-  function sheetFor_(setup) {
+  function sheetsFor_(setup, properties, now) {
     const spreadsheet = SpreadsheetApp.openById(setup.spreadsheetId)
     if (spreadsheet.getSpreadsheetTimeZone() !== setup.timezone) {
       throw new Error('The spreadsheet time zone changed. Stop and review scheduled services.')
     }
-    const sheet = spreadsheet.getSheets().find(item => item.getSheetId() === setup.sheetId)
-    if (!sheet) throw new Error('The configured timetable tab no longer exists.')
-    return sheet
+    const sheets = spreadsheet.getSheets()
+    const managedIds = new Set([setup.sheetId])
+    for (const key of Object.keys(properties.getProperties())) {
+      if (!key.startsWith(RECORD_PREFIX)) continue
+      const match = /^weekly\/service\/(\d+)\//.exec(key)
+      if (!match) throw new Error(`Invalid saved service record: ${key}`)
+      managedIds.add(Number(match[1]))
+    }
+    for (const id of managedIds) {
+      if (!sheets.some(sheet => sheet.getSheetId() === id)) {
+        throw new Error(`A configured or managed timetable tab (${id}) no longer exists. Review it before continuing.`)
+      }
+    }
+    const currentYear = Number(Utilities.formatDate(new Date(now), setup.timezone, 'yyyy'))
+    if (!setup.yearTabs) Logger.log('Year-tab support is not enabled. Stop the trigger, run configureWeeklyServices on the original tab and preview before reinstalling it.')
+    return sheets.filter(sheet => managedIds.has(sheet.getSheetId()) ||
+      (setup.yearTabs && /^\d{4}$/.test(sheet.getName()) && Number(sheet.getName()) >= currentYear))
   }
 
   function localTime_(dateText, timeText, timezone) {
@@ -182,7 +208,7 @@ const WeeklyServiceSync = (() => {
     const matches = rows.map((row, i) => ({
       i, columns: headers.map(name => row.findIndex(value => value.trim().toLowerCase() === name))
     })).filter(item => item.columns.every(index => index >= 0))
-    if (matches.length !== 1) throw new Error('Expected exactly one header row with Date, Time, Hymn(s), Sermon Title and Speaker.')
+    if (matches.length !== 1) throw new Error(`Tab "${sheet.getName()}" must have exactly one header row with Date, Time, Hymn(s), Sermon Title and Speaker.`)
     const template = sheet.getRange(SETTINGS.templateCell).getDisplayValue()
     description_(template, 'Example', '')
     const { i, columns } = matches[0]
@@ -191,12 +217,17 @@ const WeeklyServiceSync = (() => {
     for (const [offset, row] of rows.slice(i + 1).entries()) {
       const [date, time, hymns, title, speaker] = columns.map(column => (row[column] || '').trim())
       if (!date && !time && !hymns && !title && !speaker) continue
-      const start = localTime_(date, time, timezone)
-      if (starts.has(start)) throw new Error(`More than one timetable row has start time ${start}.`)
+      let start
+      try {
+        start = localTime_(date, time, timezone)
+      } catch (error) {
+        throw new Error(`Tab "${sheet.getName()}", row ${i + offset + 2}: ${error.message}`)
+      }
+      if (starts.has(start)) throw new Error(`More than one timetable row in "${sheet.getName()}" has start time ${start}.`)
       starts.add(start)
-      if (title && (title.length > 100 || /[<>]/.test(title))) throw new Error(`Invalid sermon title on row ${i + offset + 2}.`)
+      if (title && (title.length > 100 || /[<>]/.test(title))) throw new Error(`Invalid sermon title in tab "${sheet.getName()}", row ${i + offset + 2}.`)
       result.push({
-        row: i + offset + 2, start, title, speaker, hymns,
+        sheetId: sheet.getSheetId(), sheetName: sheet.getName(), row: i + offset + 2, start, title, speaker, hymns,
         description: title && speaker ? description_(template, speaker, hymns) : ''
       })
     }
@@ -229,8 +260,14 @@ const WeeklyServiceSync = (() => {
     return broadcast
   }
 
-  function prepareWeeklyPlan_(setup, sheet, properties, now) {
-    const rows = readRows_(sheet, setup.timezone)
+  function prepareWeeklyPlan_(setup, sheets, properties, now) {
+    const rows = sheets.flatMap(sheet => readRows_(sheet, setup.timezone))
+    const starts = new Map()
+    for (const row of rows) {
+      const previous = starts.get(row.start)
+      if (previous) throw new Error(`Rows in "${previous.sheetName}" and "${row.sheetName}" share start time ${row.start}. Review them before continuing.`)
+      starts.set(row.start, row)
+    }
     const broadcasts = listAll_((part, options) => YouTube.LiveBroadcasts.list(part, options),
       'snippet,status,contentDetails', { mine: true })
     const byId = new Map(broadcasts.map(item => [item.id, item]))
@@ -248,14 +285,15 @@ const WeeklyServiceSync = (() => {
       if (!key.startsWith(RECORD_PREFIX)) continue
       const record = JSON.parse(value)
       if (record.pending) throw new Error(`Uncertain ${record.pending} for ${key}. Verify YouTube and run resolvePendingWeeklyService before retrying.`)
-      if (!/^[A-Za-z0-9_-]+$/.test(record.id || '') || !/^[a-f0-9]{64}$/.test(record.snapshot || '') ||
-          !record.start || key !== recordKey_(setup.sheetId, record.start) || savedIds.has(record.id)) {
+      const match = /^weekly\/service\/(\d+)\//.exec(key)
+      if (!match || !/^[A-Za-z0-9_-]+$/.test(record.id || '') || !/^[a-f0-9]{64}$/.test(record.snapshot || '') ||
+          !record.start || key !== recordKey_(Number(match[1]), record.start) || savedIds.has(record.id)) {
         throw new Error(`Invalid saved service record: ${key}`)
       }
       savedIds.add(record.id)
       records.set(key, record)
     }
-    const rowKeys = new Set(rows.map(row => recordKey_(setup.sheetId, row.start)))
+    const rowKeys = new Set(rows.map(row => recordKey_(row.sheetId, row.start)))
     for (const [key, record] of records) {
       const broadcast = byId.get(record.id)
       if (!broadcast) throw new Error(`Managed broadcast ${record.id} is missing. Review it before continuing.`)
@@ -268,7 +306,7 @@ const WeeklyServiceSync = (() => {
     latest.setUTCFullYear(latest.getUTCFullYear() + 3)
     const claimed = new Set([...records.values()].map(record => record.id))
     for (const row of rows) {
-      const key = recordKey_(setup.sheetId, row.start)
+      const key = recordKey_(row.sheetId, row.start)
       const record = records.get(key)
       let broadcast = record ? byId.get(record.id) : null
       if (record) {
@@ -277,7 +315,7 @@ const WeeklyServiceSync = (() => {
         if (!['created', 'ready'].includes(lifecycle)) {
           throw new Error(`Managed broadcast ${record.id} is in the ${lifecycle || 'unknown'} state. Review it before continuing.`)
         }
-        if (!row.title || !row.speaker) throw new Error(`Row ${row.row} became incomplete. Managed broadcast ${record.id} was left unchanged.`)
+        if (!row.title || !row.speaker) throw new Error(`Tab "${row.sheetName}", row ${row.row} became incomplete. Managed broadcast ${record.id} was left unchanged.`)
         broadcast = currentBroadcast_(record.id)
         if (Date.parse(broadcast.snippet.scheduledStartTime) !== Date.parse(row.start) || snapshot_(broadcast) !== record.snapshot) {
           throw new Error(`Managed broadcast ${record.id} changed outside this automation. Review it before continuing.`)
@@ -404,12 +442,15 @@ const WeeklyServiceSync = (() => {
       const setup = loadSetup_()
       checkAccount_()
       const properties = PropertiesService.getScriptProperties()
-      const plan = prepareWeeklyPlan_(setup, sheetFor_(setup), properties, Date.now())
+      const now = Date.now()
+      const sheets = sheetsFor_(setup, properties, now)
+      const plan = prepareWeeklyPlan_(setup, sheets, properties, now)
       for (const item of plan) {
         const current = item.broadcast?.status?.privacyStatus || 'new'
         const stream = item.broadcast?.contentDetails?.boundStreamId ? 'already bound' : 'bind reusable stream'
-        Logger.log(`${item.action.toUpperCase()} ${item.row.start} ${item.row.title}\nVisibility: ${current} → ${item.privacy}; ${stream}\nDescription:\n${item.row.description}`)
+        Logger.log(`${item.action.toUpperCase()} ${item.row.start} ${item.row.title} (tab "${item.row.sheetName}", row ${item.row.row})\nVisibility: ${current} → ${item.privacy}; ${stream}\nDescription:\n${item.row.description}`)
       }
+      Logger.log(`Checked timetable tabs: ${sheets.map(sheet => sheet.getName()).join(', ')}`)
       if (apply) {
         for (const item of plan) applyWeeklyItem_(properties, item)
       }

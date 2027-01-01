@@ -109,13 +109,18 @@ events again before scheduling.
 ## Automate weekly services with Google Sheets
 
 This optional script runs in Google, separately from the desktop app. It
-checks the sheet about every 15 minutes, even when your computer is off.
+checks the configured tab and year-named tabs such as `2027` and `2028` about
+every 15 minutes, even when your computer is off. New current or future year
+tabs are picked up automatically. Older tabs are checked only if they were
+configured or contain a previously managed broadcast.
 
 When a future row has both a sermon title and speaker, the script schedules
 or updates a broadcast. It uses the sermon title for the video and the
-description in cell `A2`, filling in the speaker and hymns. The next managed
-service is public; later ones are unlisted. If a service is late, it stays
-public until it goes live or you resolve it manually.
+description in cell `A2`, filling in the speaker and hymns. Special events
+use the same rule, even when they are not on a regular service day. All tabs
+share one queue: the next managed service is public and later ones are
+unlisted. If a service is late, it stays public until it goes live or you
+resolve it manually.
 
 **Before using it:**
 
@@ -133,12 +138,13 @@ Use an account that can edit the sheet and manage the YouTube channel. In
 **File → Settings**, set the time zone to the service time zone, such as
 `Europe/London`.
 
-The timetable must have these column headings: `Date`, `Time`, `Hymn(s)`,
+Each year tab must have these column headings: `Date`, `Time`, `Hymn(s)`,
 `Sermon Title` and `Speaker`. Display dates as `DD/MM/YY` or `DD/MM/YYYY`,
 and times as `HH:mm` or `h:mm am/pm`. Invalid or ambiguous times stop the sync.
+Non-year tabs are ignored unless they were the originally configured tab.
 
-Put the default description in cell `A2`, with separate `Speaker:` and
-`Hymns:` lines. For example:
+Put the default description in cell `A2` of each year tab, with separate
+`Speaker:` and `Hymns:` lines. For example:
 
 ```text
 Speaker:
@@ -174,18 +180,32 @@ asked. Setup dialogs appear in the spreadsheet.
 2. At the top of the script, paste those IDs between the quotes after
    `channelId:` and `streamId:`, then save. Use the stream **ID**, not the
    secret stream key.
-3. Select the timetable tab in the spreadsheet, then run
+3. Select a timetable tab in the spreadsheet, then run
    `configureWeeklyServices`. Check the displayed stream and time zone.
-4. Run `previewWeeklyServices`. Check the **Execution log** for each title,
-   description, time, visibility and proposed action. Preview changes nothing
-   on YouTube. New rows without both a title and speaker are skipped; an empty
-   preview is expected if none are ready. A previously managed row becoming
-   incomplete stops the sync instead.
+4. Run `previewWeeklyServices`. In the **Execution log**, check the list of
+   tabs and each title, description, time, visibility and proposed action.
+   Preview changes nothing on YouTube. New rows without both a title and
+   speaker are skipped; an empty preview is expected if none are ready. A
+   previously managed row becoming incomplete stops the sync instead.
 5. Once the preview is correct, run `installWeeklySync` and confirm in the
    spreadsheet. The trigger runs under the account that installed it.
 
 The script has only been tested with simulated YouTube responses, not a live
 account. Check the first broadcasts in YouTube Studio.
+
+### Upgrading from the single-tab script
+
+1. Run `stopWeeklySync` as the person who installed the trigger. Keep the
+   script's properties and note the channel and stream IDs in `SETTINGS`.
+2. Replace the old script contents with the new
+   [Code.gs](apps-script/weekly-services/Code.gs), restore the IDs and save.
+3. Select the original configured tab, run `configureWeeklyServices`, and
+   preview all actions with `previewWeeklyServices`.
+4. Once the preview is correct, run `installWeeklySync` again.
+
+Until year tabs are enabled, an existing trigger continues to use the original
+tab. Stopping it before configuration prevents new tabs from being scheduled
+before you have reviewed them.
 
 ### Stop or fix the automation
 
@@ -193,9 +213,9 @@ To stop automatic updates, the person who installed the trigger can run
 `stopWeeklySync`. Existing broadcasts are left unchanged.
 
 The script never deletes broadcasts. It only adopts an existing upcoming
-broadcast if exactly one has the same title and start time. It stops on
-conflicts, external changes, removed or retimed rows, or an incomplete
-previously managed row. Check **Executions** and review the sheet and YouTube
+broadcast if exactly one has the same title and start time. Duplicate start
+times across tabs stop the sync, as do external changes, removed or retimed
+rows, or an incomplete previously managed row. Check **Executions** and review the sheet and YouTube
 before resuming. Live and completed broadcasts are not changed.
 
 If an error says an operation is uncertain, check YouTube independently,

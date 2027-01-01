@@ -149,7 +149,12 @@ input[type="checkbox"] { flex: 0 0 auto; accent-color: var(--navy); }
 .plan-thumbnail { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; margin-top: .8rem; }
 .plan-thumbnail p { max-width: 35ch; }
 .broadcast-list { display: grid; gap: .7rem; }
+.broadcast-selection { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem 1rem; margin: 0 0 .8rem; }
+.broadcast-selection label { display: flex; align-items: center; gap: .5rem; }
+.broadcast-selection span { color: var(--muted); font-size: .84rem; }
 .broadcast-card { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 6px; }
+.broadcast-info { display: flex; align-items: flex-start; gap: .8rem; min-width: 0; }
+.broadcast-info input { margin-top: .2rem; }
 .broadcast-card h3 { overflow-wrap: anywhere; }
 .broadcast-card p { margin: .35rem 0 0; font-size: .8rem; }
 .broadcast-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
@@ -158,6 +163,8 @@ input[type="checkbox"] { flex: 0 0 auto; accent-color: var(--navy); }
 .broadcast-editor .notice { margin-bottom: 1rem; }
 dialog { max-width: min(460px, calc(100vw - 2rem)); border: 1px solid var(--line); border-radius: 8px; padding: 1.6rem; color: var(--ink); box-shadow: 0 16px 50px #10244333; }
 dialog::backdrop { background: #14213b99; }
+.delete-broadcasts { max-height: 14rem; overflow: auto; padding-left: 1.4rem; color: var(--ink); font-size: .84rem; overflow-wrap: anywhere; }
+.delete-broadcasts li + li { margin-top: .5rem; }
 #session-dialog { width: min(720px, calc(100vw - 2rem)); max-width: none; max-height: calc(100vh - 2rem); overflow: auto; }
 .override-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .8rem 1rem; }
 .override-check { display: flex; align-items: center; gap: .5rem; }

@@ -185,6 +185,11 @@
             <button id="refresh-broadcasts" type="button">Load broadcasts</button>
             <p id="broadcast-count" role="status">Connect a channel, then load its broadcasts.</p>
           </div>
+          <div class="broadcast-selection">
+            <label><input id="select-all-broadcasts" type="checkbox" disabled> Select all</label>
+            <span id="broadcast-selection-count" role="status">0 selected</span>
+            <button id="delete-selected" type="button" class="secondary" disabled>Delete selected</button>
+          </div>
           <div id="broadcast-list" class="broadcast-list"></div>
           <form id="broadcast-editor" class="broadcast-editor" hidden>
             <div class="editor-heading"><div><p class="step-label">Editing broadcast</p><h3 id="editor-heading"></h3></div><button id="cancel-edit" class="secondary" type="button">Cancel</button></div>
@@ -231,12 +236,13 @@
   <dialog id="delete-dialog" aria-labelledby="delete-title">
     <form id="delete-form">
       <p class="step-label">Permanent action</p>
-      <h2 id="delete-title">Delete broadcast</h2>
+      <h2 id="delete-title">Delete broadcasts</h2>
       <p id="delete-description"></p>
-      <p>Deleting a broadcast is permanent and may remove its YouTube video. Saved event progress is not changed.</p>
+      <ul id="delete-broadcasts" class="delete-broadcasts"></ul>
+      <p>Deletion is permanent and may remove YouTube videos, including live or completed ones. Saved event progress is not changed. Keep the app open until deletion finishes.</p>
       <label>Type DELETE to confirm <input id="delete-confirmation" autocomplete="off" required></label>
       <p id="delete-error" class="delete-error" role="alert" hidden></p>
-      <div class="dialog-actions"><button id="cancel-delete" type="button" class="secondary">Cancel</button><button type="submit" class="danger">Delete broadcast</button></div>
+      <div class="dialog-actions"><button id="cancel-delete" type="button" class="secondary">Cancel</button><button id="confirm-delete" type="submit" class="danger">Delete broadcasts</button></div>
     </form>
   </dialog>
   <div id="message-wrap" hidden><p id="message" role="alert"></p><button id="dismiss-message" type="button" aria-label="Dismiss message">×</button></div>

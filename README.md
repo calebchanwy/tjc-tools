@@ -175,8 +175,12 @@ broadcast's state.
 
 Delete requires typing `DELETE`. Deletion is permanent and may remove the
 associated YouTube video; check the broadcast carefully, especially if it is
-live or already completed. The app checks whether a broadcast changed since it
-was loaded before editing or deleting it. Refresh the list if asked.
+live or already completed. To delete several broadcasts, select them (or use
+**Select all**), choose **Delete selected**, and review the list before typing
+`DELETE`. Deletions run sequentially and stop on the first error; confirmed
+deletions remain deleted. If an outcome is uncertain, check YouTube before
+retrying. The app checks whether each broadcast changed since it was loaded
+before editing or deleting it. Refresh the list if asked.
 Changes or deletions do not update saved event progress. Review any affected
 event again before scheduling; the app may stop if saved progress no longer
 matches YouTube.

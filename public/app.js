@@ -9,7 +9,9 @@ let lastJobError = ''
 let authPending = false
 let managementBusy = false
 let editingBroadcast = null
-let deletingBroadcast = null
+let deletingBroadcasts = []
+let listedBroadcasts = []
+const selectedBroadcasts = new Set()
 let connected = false
 let signInInProgress = false
 let formRevision = 0
@@ -76,8 +78,31 @@ function clearBroadcasts() {
   editingBroadcast = null
   $('broadcast-editor').hidden = true
   $('broadcast-list').replaceChildren()
+  listedBroadcasts = []
+  selectedBroadcasts.clear()
+  updateBroadcastSelection()
   $('broadcast-count').textContent = lastAccount ? 'Load broadcasts to see your channel.' : 'Connect a channel in Settings, then load its broadcasts.'
 }
+
+function updateBroadcastSelection() {
+  const count = selectedBroadcasts.size
+  const all = $('select-all-broadcasts')
+  all.disabled = !listedBroadcasts.length
+  all.checked = count > 0 && count === listedBroadcasts.length
+  all.indeterminate = count > 0 && count < listedBroadcasts.length
+  $('broadcast-selection-count').textContent = `${count} selected`
+  $('delete-selected').disabled = count === 0 || managementBusy
+}
+
+$('select-all-broadcasts').addEventListener('change', event => {
+  selectedBroadcasts.clear()
+  if (event.target.checked) listedBroadcasts.forEach(broadcast => selectedBroadcasts.add(broadcast.id))
+  $('broadcast-list').querySelectorAll('input[type="checkbox"]').forEach(checkbox => { checkbox.checked = event.target.checked })
+  updateBroadcastSelection()
+})
+$('delete-selected').addEventListener('click', () => {
+  openDeleteDialog(listedBroadcasts.filter(broadcast => selectedBroadcasts.has(broadcast.id)))
+})
 
 function utcInput(value) {
   if (!value || !Number.isFinite(Date.parse(value))) return ''
@@ -97,15 +122,28 @@ function formatUtc(value) {
 }
 
 function renderBroadcasts(broadcasts) {
+  listedBroadcasts = broadcasts
+  selectedBroadcasts.clear()
   const cards = broadcasts.map(broadcast => {
     const card = document.createElement('article')
     card.className = 'broadcast-card'
     const info = document.createElement('div')
+    info.className = 'broadcast-info'
+    const checkbox = document.createElement('input')
+    checkbox.type = 'checkbox'
+    checkbox.setAttribute('aria-label', `Select ${broadcast.title}, ID ${broadcast.id}`)
+    checkbox.addEventListener('change', () => {
+      if (checkbox.checked) selectedBroadcasts.add(broadcast.id)
+      else selectedBroadcasts.delete(broadcast.id)
+      updateBroadcastSelection()
+    })
+    const copy = document.createElement('div')
     const heading = document.createElement('h3')
     heading.textContent = broadcast.title
     const details = document.createElement('p')
     details.textContent = `${formatUtc(broadcast.start)} · ${broadcast.lifecycle} · ${broadcast.privacy || 'visibility unavailable'} · ID: ${broadcast.id}`
-    info.append(heading, details)
+    copy.append(heading, details)
+    info.append(checkbox, copy)
     const actions = document.createElement('div')
     actions.className = 'broadcast-actions'
     const edit = document.createElement('button')
@@ -120,22 +158,34 @@ function renderBroadcasts(broadcasts) {
     remove.className = 'secondary'
     remove.textContent = 'Delete'
     remove.setAttribute('aria-label', `Delete ${broadcast.title}`)
-    remove.addEventListener('click', () => {
-      deletingBroadcast = broadcast
-      $('delete-description').textContent = `"${broadcast.title}" · ${formatUtc(broadcast.start)} · ${broadcast.lifecycle} · ID: ${broadcast.id}`
-      $('delete-confirmation').value = ''
-      $('delete-error').hidden = true
-      $('delete-dialog').showModal()
-      $('delete-confirmation').focus()
-    })
+    remove.addEventListener('click', () => openDeleteDialog([broadcast]))
     actions.append(edit, remove)
     card.append(info, actions)
     return card
   })
   $('broadcast-list').replaceChildren(...cards)
+  updateBroadcastSelection()
   $('broadcast-count').textContent = broadcasts.length
     ? `${broadcasts.length} broadcast${broadcasts.length === 1 ? '' : 's'} on your channel.`
     : 'No broadcasts found on this channel.'
+}
+
+function openDeleteDialog(broadcasts) {
+  if (!broadcasts.length || managementBusy) return
+  deletingBroadcasts = broadcasts
+  const count = broadcasts.length
+  $('delete-title').textContent = `Delete ${count} broadcast${count === 1 ? '' : 's'}`
+  $('delete-description').textContent = 'Review the broadcasts selected for permanent deletion:'
+  $('confirm-delete').textContent = `Delete ${count} broadcast${count === 1 ? '' : 's'}`
+  $('delete-broadcasts').replaceChildren(...broadcasts.map(broadcast => {
+    const item = document.createElement('li')
+    item.textContent = `${broadcast.title} · ${formatUtc(broadcast.start)} · ${broadcast.lifecycle} · ID: ${broadcast.id}`
+    return item
+  }))
+  $('delete-confirmation').value = ''
+  $('delete-error').hidden = true
+  $('delete-dialog').showModal()
+  $('delete-confirmation').focus()
 }
 
 async function loadBroadcasts() {
@@ -207,10 +257,10 @@ $('broadcast-editor').addEventListener('submit', async event => {
 
 $('cancel-delete').addEventListener('click', () => $('delete-dialog').close())
 $('delete-dialog').addEventListener('cancel', event => { if (managementBusy) event.preventDefault() })
-$('delete-dialog').addEventListener('close', () => { deletingBroadcast = null })
+$('delete-dialog').addEventListener('close', () => { deletingBroadcasts = [] })
 $('delete-form').addEventListener('submit', async event => {
   event.preventDefault()
-  if (!deletingBroadcast || managementBusy) return
+  if (!deletingBroadcasts.length || managementBusy) return
   if ($('delete-confirmation').value !== 'DELETE') {
     $('delete-error').textContent = 'Type DELETE to confirm deletion.'
     $('delete-error').hidden = false
@@ -220,23 +270,36 @@ $('delete-form').addEventListener('submit', async event => {
   const submit = event.currentTarget.querySelector('[type="submit"]')
   submit.disabled = true
   $('cancel-delete').disabled = true
+  const broadcasts = deletingBroadcasts
+  let outcome
   try {
     message('')
-    const { id, revision } = deletingBroadcast
     invalidate()
-    await api('/api/broadcasts/delete', { id, revision, confirmation: $('delete-confirmation').value })
+    const result = await api('/api/broadcasts/delete-bulk', {
+      broadcasts: broadcasts.map(({ id, revision }) => ({ id, revision })),
+      confirmation: $('delete-confirmation').value
+    })
+    const count = result.deleted.length
+    if (result.stopped) {
+      const stopped = broadcasts.find(broadcast => broadcast.id === result.stopped.id)
+      const remaining = broadcasts.length - count - 1
+      outcome = `${count} deletion${count === 1 ? '' : 's'} confirmed. Stopped at "${stopped.title}" (ID: ${stopped.id}): ${result.stopped.error}. ${remaining} remaining not attempted. Verify the stopped broadcast on YouTube before retrying.`
+    } else {
+      outcome = `${count} broadcast${count === 1 ? '' : 's'} deleted.`
+    }
+  } catch (error) {
+    outcome = `Deletion outcome is uncertain: ${error.message}. Check YouTube before retrying.`
+  } finally {
     $('delete-dialog').close()
     $('broadcast-editor').hidden = true
     editingBroadcast = null
-    try { await loadBroadcasts(); message('Broadcast deleted.') } catch (error) {
+    try { await loadBroadcasts() } catch (error) {
       clearBroadcasts()
-      message(`Broadcast deleted, but the list could not be refreshed: ${error.message}`)
+      outcome += ` The broadcast list could not be refreshed: ${error.message}`
     }
-  } catch (error) {
-    $('delete-error').textContent = `Could not delete the broadcast. If the connection was interrupted, refresh before retrying. ${error.message}`
-    $('delete-error').hidden = false
-  } finally {
+    message(outcome)
     managementBusy = false
+    updateBroadcastSelection()
     submit.disabled = false
     $('cancel-delete').disabled = false
   }
@@ -452,7 +515,7 @@ async function poll() {
     $('connect').textContent = connected ? 'Switch Google account' : 'Sign in with Google'
     $('connect').disabled = result.busy || authPending
     $('configure').disabled = result.busy || authPending
-    $('signout').disabled = result.busy || authPending
+    $('signout').disabled = result.busy || authPending || managementBusy
     $('review').disabled = result.busy
     $('run').disabled = result.busy
     $('refresh-broadcasts').disabled = result.busy || managementBusy || !result.account

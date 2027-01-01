@@ -1,0 +1,58 @@
+{
+  "name": "tjc-tools",
+  "version": "1.0.0",
+  "description": "A desktop YouTube stream scheduler",
+  "author": "Caleb Chan <calebchanwy@users.noreply.github.com>",
+  "private": true,
+  "type": "module",
+  "main": "desktop.mjs",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "start": "electron .",
+    "package": "electron-builder --publish never",
+    "package:dir": "electron-builder --dir --publish never",
+    "lint": "eslint .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "electron": "^45.7.0",
+    "electron-builder": "27.0.0-alpha.18",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.0"
+  },
+  "build": {
+    "appId": "org.tjc.tools",
+    "productName": "TJC Tools",
+    "publish": null,
+    "artifactName": "TJC-Tools-${version}-${os}-${arch}.${ext}",
+    "fileOptions": {
+      "files": [
+        "desktop.mjs",
+        "app.mjs",
+        "oauth-client.mjs",
+        "schedule.mjs",
+        "youtube.mjs",
+        "public/**/*",
+        "assets/**/*",
+        "package.json"
+      ]
+    },
+    "mac": {
+      "target": ["dmg", "zip"],
+      "category": "public.app-category.productivity",
+      "icon": "assets/tjcbird-mac.png"
+    },
+    "win": {
+      "target": ["nsis"],
+      "icon": "assets/tjcbird.ico"
+    },
+    "linux": {
+      "target": ["AppImage", "deb"],
+      "category": "Utility",
+      "icon": "assets/tjcbird.png"
+    }
+  }
+}

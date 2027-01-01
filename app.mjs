@@ -7,6 +7,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { inspectAccount, preparePlan, runPlan } from './schedule.mjs'
 import { createYouTubeClient } from './youtube.mjs'
+import { deleteBroadcast, listBroadcasts, updateBroadcast } from './broadcasts.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const progressDir = join(homedir(), '.tjc-tools', 'progress')
@@ -173,6 +174,20 @@ async function handle(req, res) {
     return
   }
   if (!token || !account) { send(res, 401, { error: 'Connect a YouTube account first.' }); return }
+  if (['/api/broadcasts/list', '/api/broadcasts/update', '/api/broadcasts/delete'].includes(url.pathname)) {
+    busy = true
+    try {
+      if (url.pathname === '/api/broadcasts/list') {
+        send(res, 200, { broadcasts: await listBroadcasts(token, account.channel.id, youtubeApi) })
+      } else {
+        plan = null
+        if (url.pathname === '/api/broadcasts/update') await updateBroadcast(token, account.channel.id, input, youtubeApi)
+        else await deleteBroadcast(token, account.channel.id, input, youtubeApi)
+        send(res, 200, { ok: true })
+      }
+    } finally { busy = false }
+    return
+  }
   if (url.pathname === '/api/plan') {
     busy = true
     plan = null

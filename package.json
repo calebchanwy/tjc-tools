@@ -32,6 +32,7 @@
       "files": [
         "desktop.mjs",
         "app.mjs",
+        "broadcasts.mjs",
         "oauth-client.mjs",
         "schedule.mjs",
         "youtube.mjs",

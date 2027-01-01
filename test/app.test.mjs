@@ -153,6 +153,21 @@ for (const mode of ['standalone', 'injected']) test(`${mode} app signs in, revie
     assert.equal((await post('/api/run', { event })).status, 202)
     assert.equal((await waitForJob()).status, 'complete')
     assert.equal((await review()).sessions[0].action, 'Update')
+    const listed = await post('/api/broadcasts/list', {})
+    assert.equal(listed.status, 200)
+    const [broadcast] = (await listed.json()).broadcasts
+    assert.equal(broadcast.title, 'Conference - Prayer (1)')
+    const edited = { ...broadcast, title: 'Updated title', description: 'Updated description', privacy: 'private' }
+    assert.equal((await post('/api/broadcasts/update', edited)).status, 200)
+    assert.equal((await post('/api/run', { event })).status, 400)
+    assert.equal((await post('/api/broadcasts/delete', { ...broadcast, confirmation: 'DELETE' })).status, 400)
+    const [updated] = (await (await post('/api/broadcasts/list', {})).json()).broadcasts
+    assert.equal(updated.title, 'Updated title')
+    assert.equal(updated.description, 'Updated description')
+    assert.equal(updated.privacy, 'private')
+    assert.equal((await post('/api/broadcasts/delete', { ...updated, confirmation: 'delete' })).status, 400)
+    assert.equal((await post('/api/broadcasts/delete', { ...updated, confirmation: 'DELETE' })).status, 200)
+    assert.deepEqual((await (await post('/api/broadcasts/list', {})).json()).broadcasts, [])
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

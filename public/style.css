@@ -194,6 +194,11 @@ td button { min-height: 36px; padding: .4rem .55rem; font-size: .75rem; }
 #dismiss-message { min-height: 0; margin: -.25rem -.4rem -.25rem auto; padding: 0 .35rem; border: 0; background: transparent; color: var(--muted); font-size: 1.2rem; }
 #progress { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 22rem; overflow-y: auto; font: inherit; font-size: .84rem; color: var(--ink); }
 #progress:empty { display: none; }
+.activity-indicator { display: flex; align-items: center; gap: .65rem; color: var(--navy); font-size: .85rem; font-weight: 600; }
+#activity-indicator { position: fixed; top: 1rem; right: 1rem; z-index: 4; padding: .8rem 1rem; border: 1px solid var(--line); border-radius: 6px; background: white; box-shadow: 0 3px 20px #12345330; }
+.dialog-activity { margin-bottom: 1rem; }
+.activity-spinner { width: 1.1rem; height: 1.1rem; flex: 0 0 auto; border: 2px solid #bdd9e4; border-top-color: var(--blue); border-radius: 50%; animation: activity-spin .8s linear infinite; }
+@keyframes activity-spin { to { transform: rotate(360deg); } }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); }
 @media (max-width: 1200px) {
   .sessions-table { display: block; min-width: 0; }
@@ -226,4 +231,7 @@ td button { min-height: 36px; padding: .4rem .55rem; font-size: .75rem; }
   .connection-panel { align-items: flex-start; flex-direction: column; }
   .broadcast-card { align-items: flex-start; flex-direction: column; }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .activity-spinner { animation: none; }
+}

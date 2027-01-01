@@ -210,6 +210,7 @@
   </div>
   <dialog id="session-dialog" aria-labelledby="session-options-title">
     <form id="session-options-form">
+      <div class="activity-indicator dialog-activity" role="status" hidden><span class="activity-spinner" aria-hidden="true"></span><span class="activity-text"></span></div>
       <p class="step-label">Optional overrides</p>
       <h2 id="session-options-title">Session settings</h2>
       <p>Settings not changed here use the event defaults. Existing broadcasts keep their auto-start setting.</p>
@@ -235,6 +236,7 @@
   </dialog>
   <dialog id="delete-dialog" aria-labelledby="delete-title">
     <form id="delete-form">
+      <div class="activity-indicator dialog-activity" role="status" hidden><span class="activity-spinner" aria-hidden="true"></span><span class="activity-text"></span></div>
       <p class="step-label">Permanent action</p>
       <h2 id="delete-title">Delete broadcasts</h2>
       <p id="delete-description"></p>
@@ -245,6 +247,7 @@
       <div class="dialog-actions"><button id="cancel-delete" type="button" class="secondary">Cancel</button><button id="confirm-delete" type="submit" class="danger">Delete broadcasts</button></div>
     </form>
   </dialog>
+  <div id="activity-indicator" class="activity-indicator" role="status" hidden><span class="activity-spinner" aria-hidden="true"></span><span class="activity-text"></span></div>
   <div id="message-wrap" hidden><p id="message" role="alert"></p><button id="dismiss-message" type="button" aria-label="Dismiss message">×</button></div>
 </body>
 </html>

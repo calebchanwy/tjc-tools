@@ -1,4 +1,5 @@
 import { parseCSV } from './csv.mjs'
+import { createActivity } from './activity.mjs'
 
 const $ = id => document.getElementById(id)
 const csrf = document.querySelector('meta[name="tjc-token"]').content
@@ -21,6 +22,22 @@ let editingSession = null
 let pdfCandidates = []
 const sessionOptions = new WeakMap()
 const sessionImages = new WeakMap()
+let activityVisible = false
+let activityScheduling = false
+
+function renderActivity(visible = activityVisible, scheduling = activityScheduling) {
+  activityVisible = visible
+  activityScheduling = scheduling
+  const activeDialog = document.querySelector('dialog[open] .dialog-activity')
+  document.querySelectorAll('.activity-indicator').forEach(indicator => {
+    const active = indicator === (activeDialog ?? $('activity-indicator'))
+    indicator.hidden = !visible || !active
+    const text = scheduling ? 'Scheduling broadcasts…' : 'Working… Please wait.'
+    if (indicator.querySelector('.activity-text').textContent !== text) indicator.querySelector('.activity-text').textContent = text
+  })
+}
+const activity = createActivity(renderActivity)
+document.querySelectorAll('dialog').forEach(dialog => dialog.addEventListener('close', () => renderActivity()))
 
 function showView() {
   const view = ['scheduler', 'broadcasts', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
@@ -50,14 +67,18 @@ window.addEventListener('hashchange', showView)
 showView()
 
 async function api(path, data) {
-  const response = await fetch(path, {
-    method: data === undefined ? 'GET' : 'POST',
-    headers: { 'x-tjc-token': csrf, ...(data === undefined ? {} : { 'content-type': 'application/json' }) },
-    ...(data === undefined ? {} : { body: JSON.stringify(data) })
-  })
-  const result = await response.json()
-  if (!response.ok) throw new Error(result.error ?? `Request failed (${response.status}).`)
-  return result
+  const request = async () => {
+    const response = await fetch(path, {
+      method: data === undefined ? 'GET' : 'POST',
+      headers: { 'x-tjc-token': csrf, ...(data === undefined ? {} : { 'content-type': 'application/json' }) },
+      ...(data === undefined ? {} : { body: JSON.stringify(data) })
+    })
+    const result = await response.json()
+    if (!response.ok) throw new Error(result.error ?? `Request failed (${response.status}).`)
+    if (path === '/api/run') activity.setScheduling(true)
+    return result
+  }
+  return activity.run(request)
 }
 
 function message(value) {
@@ -185,6 +206,7 @@ function openDeleteDialog(broadcasts) {
   $('delete-confirmation').value = ''
   $('delete-error').hidden = true
   $('delete-dialog').showModal()
+  renderActivity()
   $('delete-confirmation').focus()
 }
 
@@ -388,6 +410,7 @@ function openSessionOptions(row) {
   $('session-options-error').hidden = true
   syncSessionOptions()
   $('session-dialog').showModal()
+  renderActivity()
 }
 
 function syncSessionOptions() {
@@ -493,6 +516,7 @@ function setStreams(account) {
 async function poll() {
   try {
     const result = await api('/api/status')
+    activity.setScheduling(result.job.status === 'running')
     connected = !!result.account
     if (connected || result.job.status === 'error') signInInProgress = false
     showView()
@@ -526,6 +550,7 @@ async function poll() {
     }
     lastJobError = jobError
   } catch (error) {
+    activity.setScheduling(false)
     message(`Cannot reach the local scheduler: ${error.message}`)
   } finally {
     setTimeout(poll, 2000)

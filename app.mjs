@@ -30,12 +30,78 @@ let getOAuthClient
 let openAuthUrl
 let networkFetch
 let youtubeApi
+let sessionStore
 let token
+let refreshToken
+let tokenExpires = 0
+let oauthClient
+let refreshing
 let auth
 let account
 let plan
 let busy = false
+let restoring = false
+let sessionNotice = ''
 let job = { status: 'idle', messages: [] }
+
+function setAccessToken(result) {
+  if (typeof result.access_token !== 'string' || !result.access_token ||
+      typeof result.expires_in !== 'number' || !Number.isFinite(result.expires_in) || result.expires_in <= 0) {
+    throw new Error('Google returned an invalid access token response.')
+  }
+  token = result.access_token
+  tokenExpires = Date.now() + result.expires_in * 1000
+}
+
+async function refreshAccessToken() {
+  if (refreshing) return refreshing
+  refreshing = (async () => {
+    const response = await networkFetch('https://oauth2.googleapis.com/token', {
+      method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      signal: AbortSignal.timeout(15000),
+      body: new URLSearchParams({
+        client_id: oauthClient.client_id, client_secret: oauthClient.client_secret,
+        refresh_token: refreshToken, grant_type: 'refresh_token'
+      })
+    })
+    const result = await response.json()
+    if (!response.ok) {
+      if (result.error === 'invalid_grant') throw new Error('Google sign-in expired or was revoked. Sign in again in Settings.')
+      throw new Error(`Could not refresh Google sign-in (HTTP ${response.status}). Try again.`)
+    }
+    setAccessToken(result)
+    if (result.refresh_token && result.refresh_token !== refreshToken) {
+      refreshToken = result.refresh_token
+      try { sessionStore.save({ clientId: oauthClient.client_id, refreshToken }) } catch (error) {
+        sessionNotice = `Your renewed Google sign-in could not be saved securely: ${error.message}. You may need to sign in again after restarting.`
+      }
+    }
+  })()
+  try { await refreshing } finally { refreshing = null }
+}
+
+async function youtubeFetch(url, options) {
+  if (refreshToken) {
+    if (Date.now() >= tokenExpires - 60000) await refreshAccessToken()
+    options = { ...options, headers: { ...options.headers, authorization: `Bearer ${token}` } }
+  }
+  if (restoring) options = { ...options, signal: AbortSignal.timeout(15000) }
+  return networkFetch(url, options)
+}
+
+async function restoreSession() {
+  const saved = sessionStore.load()
+  if (!saved) return
+  const credentials = await getOAuthClient(false, { allowPrompt: false })
+  if (!credentials?.installed || credentials.installed.client_id !== saved.clientId) {
+    throw new Error('The saved Google client is unavailable or has changed. Sign in again in Settings.')
+  }
+  oauthClient = credentials.installed
+  refreshToken = saved.refreshToken
+  await refreshAccessToken()
+  account = await inspectAccount(token, youtubeApi)
+  if (!sessionNotice) sessionNotice = `Signed in to ${account.channel.title}.`
+}
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.writeHead(status, {
@@ -81,34 +147,56 @@ async function handle(req, res) {
       send(res, 400, 'Invalid or expired sign-in. Return to the app and try again.', 'text/plain; charset=utf-8')
       return
     }
+    if (busy) {
+      send(res, 409, 'The app is busy. Return to the app and try signing in again.', 'text/plain; charset=utf-8')
+      return
+    }
+    busy = true
     const pending = auth
     auth = null
     const code = url.searchParams.get('code')
     if (!code || url.searchParams.has('error')) {
       job = { status: 'error', messages: ['Google sign-in was not completed.'] }
       send(res, 400, 'Sign-in was not completed. Return to the app.', 'text/plain; charset=utf-8')
+      busy = false
       return
     }
     try {
       const response = await networkFetch('https://oauth2.googleapis.com/token', {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
+        signal: AbortSignal.timeout(15000),
         body: new URLSearchParams({
           code, client_id: pending.clientId, client_secret: pending.clientSecret,
           redirect_uri: `${origin}/oauth/callback`, grant_type: 'authorization_code', code_verifier: pending.verifier
         })
       })
       const result = await response.json()
-      if (!response.ok || !result.access_token) throw new Error('Google rejected the sign-in. Check the OAuth client and test-user settings.')
-      token = result.access_token
+      if (!response.ok) throw new Error('Google rejected the sign-in. Check the OAuth client and test-user settings.')
+      setAccessToken(result)
       account = await inspectAccount(token, youtubeApi)
+      sessionNotice = ''
+      if (sessionStore) {
+        sessionStore.clear()
+        if (typeof result.refresh_token === 'string' && result.refresh_token) {
+          refreshToken = result.refresh_token
+          oauthClient = { client_id: pending.clientId, client_secret: pending.clientSecret }
+          try { sessionStore.save({ clientId: pending.clientId, refreshToken }) } catch (error) {
+            sessionNotice = `Signed in, but could not save your sign-in securely: ${error.message}. You will need to sign in again after restarting.`
+          }
+        } else {
+          sessionNotice = 'Google did not provide a refresh token. You will need to sign in again after restarting.'
+        }
+      }
       job = { status: 'idle', messages: [`Signed in to ${account.channel.title}.`] }
       send(res, 200, 'Sign-in complete. You can close this tab and return to the scheduler.', 'text/plain; charset=utf-8')
     } catch (error) {
       token = null
+      refreshToken = null
+      oauthClient = null
       account = null
       job = { status: 'error', messages: [error.message] }
       send(res, 400, 'Sign-in failed. Return to the scheduler for details.', 'text/plain; charset=utf-8')
-    }
+    } finally { busy = false }
     return
   }
   if (req.method === 'GET' && publicFiles[url.pathname]) {
@@ -123,12 +211,26 @@ async function handle(req, res) {
     return
   }
   if (req.method === 'GET' && url.pathname === '/api/status') {
-    send(res, 200, { account, job, busy })
+    send(res, 200, { account, job, busy, restoring, sessionNotice })
     return
   }
   if (req.method !== 'POST') { send(res, 404, { error: 'Not found.' }); return }
   if (busy) { send(res, 409, { error: 'A request or scheduling job is already running.' }); return }
   const input = await body(req)
+  if (url.pathname === '/api/signout') {
+    if (sessionStore) sessionStore.clear()
+    token = null
+    refreshToken = null
+    oauthClient = null
+    tokenExpires = 0
+    account = null
+    auth = null
+    plan = null
+    job = { status: 'idle', messages: [] }
+    sessionNotice = 'Signed out on this device.'
+    send(res, 200, { ok: true })
+    return
+  }
   if (url.pathname === '/api/oauth/configure') {
     if (!getOAuthClient) throw new Error('Google app setup is only available in the desktop app.')
     busy = true
@@ -148,8 +250,12 @@ async function handle(req, res) {
         throw new Error('Choose a Google OAuth desktop client JSON file.')
       }
       token = null
+      refreshToken = null
+      oauthClient = null
       account = null
       plan = null
+      sessionNotice = ''
+      job = { status: 'idle', messages: [] }
       const verifier = randomBytes(32).toString('base64url')
       auth = {
         state: randomBytes(32).toString('base64url'), verifier,
@@ -160,6 +266,10 @@ async function handle(req, res) {
         response_type: 'code', scope, state: auth.state,
         code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256'
       })
+      if (sessionStore) {
+        params.set('access_type', 'offline')
+        params.set('prompt', 'select_account consent')
+      }
       const authUrl = `https://accounts.google.com/o/oauth2/v2/auth?${params}`
       if (openAuthUrl) {
         try { await openAuthUrl(authUrl) } catch (error) {
@@ -270,9 +380,13 @@ export async function startServer(options = {}) {
   desktopKey = options.desktopKey
   getOAuthClient = options.getOAuthClient
   openAuthUrl = options.openAuthUrl
+  sessionStore = options.sessionStore
   networkFetch = options.networkFetch ?? ((...args) => fetch(...args))
   if (typeof networkFetch !== 'function') throw new Error('Invalid network fetch implementation.')
-  youtubeApi = createYouTubeClient(networkFetch)
+  if (sessionStore && (!getOAuthClient || !['load', 'save', 'clear'].every(key => typeof sessionStore[key] === 'function'))) {
+    throw new Error('Invalid saved sign-in configuration.')
+  }
+  youtubeApi = createYouTubeClient(youtubeFetch)
   await new Promise((resolveListen, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => {
@@ -281,6 +395,17 @@ export async function startServer(options = {}) {
       resolveListen()
     })
   })
+  if (sessionStore) {
+    restoring = true
+    busy = true
+    restoreSession().catch(error => {
+      token = null
+      refreshToken = null
+      oauthClient = null
+      account = null
+      sessionNotice = `Could not restore Google sign-in: ${error.message}`
+    }).finally(() => { restoring = false; busy = false })
+  }
   return origin
 }
 

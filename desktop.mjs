@@ -2,9 +2,10 @@ import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, dialog, Menu, net, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, net, safeStorage, session, shell } from 'electron'
 import { isBusy, startServer } from './app.mjs'
 import { loadOAuthClient } from './oauth-client.mjs'
+import { createSessionStore } from './session-store.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const icon = join(root, 'assets', process.platform === 'darwin' ? 'tjcbird-mac.png' : 'tjcbird.png')
@@ -22,8 +23,8 @@ async function chooseOAuthClient() {
   return result.canceled ? null : result.filePaths[0]
 }
 
-function googleClient(reconfigure = false) {
-  return loadOAuthClient(join(homedir(), '.tjc-tools'), chooseOAuthClient, reconfigure)
+function googleClient(reconfigure = false, options) {
+  return loadOAuthClient(join(homedir(), '.tjc-tools'), chooseOAuthClient, reconfigure, options)
 }
 
 function openWindow() {
@@ -106,7 +107,8 @@ if (!app.requestSingleInstanceLock()) {
       desktopKey,
       getOAuthClient: googleClient,
       openAuthUrl: url => shell.openExternal(url),
-      networkFetch: (...args) => net.fetch(...args)
+      networkFetch: (...args) => net.fetch(...args),
+      sessionStore: createSessionStore(app.getPath('userData'), safeStorage)
     })
     const schedulerSession = session.fromPartition('scheduler')
     schedulerSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))

@@ -1,7 +1,7 @@
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
-export async function loadOAuthClient(settingsDir, chooseFile, reconfigure = false) {
+export async function loadOAuthClient(settingsDir, chooseFile, reconfigure = false, { allowPrompt = true } = {}) {
   const settingsPath = join(settingsDir, 'oauth-client-path.json')
   let clientPath
   if (!reconfigure) {
@@ -23,6 +23,7 @@ export async function loadOAuthClient(settingsDir, chooseFile, reconfigure = fal
   }
   const selected = !clientPath
   if (selected) {
+    if (!allowPrompt) return null
     clientPath = await chooseFile()
     if (!clientPath) throw new Error('Google app setup was cancelled.')
   }

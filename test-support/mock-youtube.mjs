@@ -4,7 +4,7 @@ globalThis.fetch = async (input, options = {}) => {
   const url = new URL(input)
   let value
   if (url.hostname === 'oauth2.googleapis.com' && url.pathname === '/token') {
-    value = { access_token: 'test-token' }
+    value = { access_token: 'test-token', expires_in: 3600, refresh_token: 'test-refresh-token' }
   } else if (url.hostname === 'www.googleapis.com') {
     const endpoint = url.pathname
     const method = options.method ?? 'GET'

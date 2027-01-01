@@ -16,6 +16,7 @@ test('remembers only the selected OAuth client path and handles moved or invalid
   writeFileSync(second, JSON.stringify(client))
   writeFileSync(bad, '{}')
   try {
+    assert.equal(await loadOAuthClient(settings, async () => { throw new Error('Unexpected file picker') }, false, { allowPrompt: false }), null)
     assert.deepEqual(await loadOAuthClient(settings, async () => first), client)
     const saved = readFileSync(join(settings, 'oauth-client-path.json'), 'utf8')
     assert.deepEqual(JSON.parse(saved), { path: first })

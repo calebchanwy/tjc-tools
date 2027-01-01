@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="tjc-token" content="__CSRF_TOKEN__">
-  <title>TJC Tools - Stream scheduler</title>
+  <title>TJC Tools</title>
   <link rel="stylesheet" href="/style.css">
   <script type="module" src="/app.js"></script>
 </head>
@@ -13,18 +13,37 @@
     <aside class="sidebar">
       <div class="brand">
         <img src="/brand.png" alt="" width="44" height="44">
-        <div><strong>TJC Tools</strong><span>Stream scheduler</span></div>
+        <div><strong>TJC Tools</strong><span>Ministry toolkit</span></div>
       </div>
-      <nav aria-label="Scheduler sections">
-        <span class="nav-title">Your workflow</span>
-        <a href="#connection"><span>01</span> YouTube account</a>
-        <a href="#event"><span>02</span> Event details</a>
-        <a href="#session-section"><span>03</span> Sessions</a>
-        <a href="#review-section"><span>04</span> Review &amp; schedule</a>
+      <nav aria-label="Tools">
+        <span class="nav-title">Workspace</span>
+        <a href="#overview" data-view="overview"><span>01</span> All tools</a>
+        <span class="nav-title nav-group">YouTube scheduler</span>
+        <a href="#scheduler" data-view="scheduler"><span>02</span> Schedule sessions</a>
+        <a href="#broadcasts" data-view="broadcasts"><span>03</span> Manage broadcasts</a>
       </nav>
-      <p class="sidebar-note">Review each session before it goes live.</p>
+      <p class="sidebar-note">Practical tools for ministry, together in one place.</p>
     </aside>
     <main>
+      <div id="tool-home">
+        <header class="page-header">
+          <div>
+            <p class="product-label">Your workspace</p>
+            <h1>Tools for ministry</h1>
+            <p>Choose a tool to get started.</p>
+          </div>
+          <div class="header-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+        </header>
+        <div class="tools-grid">
+          <a class="tool-card" href="#scheduler">
+            <span class="tool-card-label">YouTube live</span>
+            <h2>Stream scheduler</h2>
+            <p>Plan sessions, schedule broadcasts and manage existing streams.</p>
+            <span class="tool-card-action">Open scheduler <span aria-hidden="true">→</span></span>
+          </a>
+        </div>
+      </div>
+      <div id="scheduler-tool" hidden>
       <header class="page-header">
         <div>
           <p class="product-label">YouTube live</p>
@@ -128,9 +147,45 @@
           </div>
           <pre id="progress" aria-live="polite"></pre>
         </section>
+
+        <section id="broadcast-section" aria-labelledby="broadcast-title" hidden>
+          <div class="section-intro">
+            <div><p class="step-label">YouTube live</p><h2 id="broadcast-title">Manage broadcasts</h2></div>
+            <p>View and update broadcasts on your connected channel, including ones created outside this app.</p>
+          </div>
+          <div class="session-toolbar">
+            <button id="refresh-broadcasts" type="button">Load broadcasts</button>
+            <p id="broadcast-count" role="status">Connect a channel, then load its broadcasts.</p>
+          </div>
+          <div id="broadcast-list" class="broadcast-list"></div>
+          <form id="broadcast-editor" class="broadcast-editor" hidden>
+            <div class="editor-heading"><div><p class="step-label">Editing broadcast</p><h3 id="editor-heading"></h3></div><button id="cancel-edit" class="secondary" type="button">Cancel</button></div>
+            <div class="grid">
+              <label>Title <input id="edit-title" required maxlength="100"></label>
+              <label>Visibility <select id="edit-privacy"><option value="unlisted">Unlisted</option><option value="private">Private</option><option value="public">Public</option></select></label>
+              <label>Scheduled start (UTC) <input id="edit-start" type="datetime-local" step="1" required></label>
+              <label>Scheduled end (UTC) <input id="edit-end" type="datetime-local" step="1"><small>An existing end time cannot be cleared here.</small></label>
+            </div>
+            <label class="description-field">Description <textarea id="edit-description" rows="5" maxlength="5000"></textarea></label>
+            <p class="notice">Times are in UTC. Scheduling changes may affect saved event progress; review the event again before scheduling.</p>
+            <button type="submit">Save changes</button>
+          </form>
+        </section>
+      </div>
       </div>
     </main>
   </div>
+  <dialog id="delete-dialog" aria-labelledby="delete-title">
+    <form id="delete-form">
+      <p class="step-label">Permanent action</p>
+      <h2 id="delete-title">Delete broadcast</h2>
+      <p id="delete-description"></p>
+      <p>Deleting a broadcast is permanent and may remove its YouTube video. Saved event progress is not changed.</p>
+      <label>Type DELETE to confirm <input id="delete-confirmation" autocomplete="off" required></label>
+      <p id="delete-error" class="delete-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="cancel-delete" type="button" class="secondary">Cancel</button><button type="submit" class="danger">Delete broadcast</button></div>
+    </form>
+  </dialog>
   <div id="message-wrap" hidden><p id="message" role="alert"></p><button id="dismiss-message" type="button" aria-label="Dismiss message">×</button></div>
 </body>
 </html>

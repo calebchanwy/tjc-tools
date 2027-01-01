@@ -5,9 +5,9 @@
 [![Build](https://github.com/calebchanwy/tjc-tools/actions/workflows/build.yml/badge.svg)](https://github.com/calebchanwy/tjc-tools/actions/workflows/build.yml)
 [![Release](https://github.com/calebchanwy/tjc-tools/actions/workflows/release.yml/badge.svg)](https://github.com/calebchanwy/tjc-tools/actions/workflows/release.yml)
 
-A desktop YouTube stream scheduler. Enter sessions in the app or import a
-CSV, review the proposed changes, then create or update broadcasts using the
-YouTube API.
+A desktop workspace for TJC tools. The YouTube scheduler lets you enter sessions
+or import a CSV, review proposed changes, and create, update or manage broadcasts
+using the YouTube API.
 
 ## Start
 
@@ -19,7 +19,7 @@ npm install
 npm start
 ```
 
-The scheduler opens in its own window. Google sign-in opens in your usual
+Choose **Stream scheduler** from the tools overview. Google sign-in opens in your usual
 browser; return to the app after signing in. The app uses a private local
 server for its interface. Don't use it on an untrusted computer.
 
@@ -133,6 +133,23 @@ removing a stale lock.
 The event name and session titles, start and end times identify saved progress.
 Changing those creates a different progress identity, so check existing
 broadcasts carefully before confirming. Progress is local to this computer.
+
+## Manage existing broadcasts
+
+Open **Manage broadcasts**, connect the intended channel and select **Load
+broadcasts**. The list includes broadcasts created outside this app. You can
+edit a broadcast's title, description and visibility, or change the start and
+end of an eligible upcoming broadcast. Times in this editor are UTC; an existing
+end time cannot be cleared there. YouTube may reject changes depending on the
+broadcast's state.
+
+Delete requires typing `DELETE`. Deletion is permanent and may remove the
+associated YouTube video; check the broadcast carefully, especially if it is
+live or already completed. The app checks whether a broadcast changed since it
+was loaded before editing or deleting it. Refresh the list if asked.
+Changes or deletions do not update saved event progress. Review any affected
+event again before scheduling; the app may stop if saved progress no longer
+matches YouTube.
 
 ## Thumbnail and rate limits
 

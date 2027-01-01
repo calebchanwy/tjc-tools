@@ -7,6 +7,23 @@ let preferredStream = ''
 let lastAccount = ''
 let lastJobError = ''
 let authPending = false
+let managementBusy = false
+let editingBroadcast = null
+let deletingBroadcast = null
+
+function showView() {
+  const view = ['scheduler', 'broadcasts'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
+  $('tool-home').hidden = view !== 'overview'
+  $('scheduler-tool').hidden = view === 'overview'
+  for (const id of ['event', 'session-section', 'review-section']) $(id).hidden = view !== 'scheduler'
+  $('broadcast-section').hidden = view !== 'broadcasts'
+  document.querySelectorAll('[data-view]').forEach(link => {
+    if (link.dataset.view === view) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+  })
+}
+window.addEventListener('hashchange', showView)
+showView()
 
 async function api(path, data) {
   const response = await fetch(path, {
@@ -29,6 +46,176 @@ function invalidate() {
   preparedEvent = null
   $('plan').hidden = true
 }
+
+function clearBroadcasts() {
+  editingBroadcast = null
+  $('broadcast-editor').hidden = true
+  $('broadcast-list').replaceChildren()
+  $('broadcast-count').textContent = lastAccount ? 'Load broadcasts to see your channel.' : 'Connect a channel, then load its broadcasts.'
+}
+
+function utcInput(value) {
+  if (!value || !Number.isFinite(Date.parse(value))) return ''
+  return new Date(value).toISOString().slice(0, 19)
+}
+
+function fromUtcInput(value, original) {
+  if (value === utcInput(original) || value === utcInput(original).replace(/:00$/, '')) return original
+  if (!value) return ''
+  const date = new Date(`${value}Z`)
+  if (!Number.isFinite(date.getTime())) throw new Error('Enter a valid UTC date and time.')
+  return date.toISOString()
+}
+
+function formatUtc(value) {
+  return utcInput(value) && Date.parse(value) !== 0 ? `${utcInput(value).replace('T', ' ')} UTC` : 'Not scheduled'
+}
+
+function renderBroadcasts(broadcasts) {
+  const cards = broadcasts.map(broadcast => {
+    const card = document.createElement('article')
+    card.className = 'broadcast-card'
+    const info = document.createElement('div')
+    const heading = document.createElement('h3')
+    heading.textContent = broadcast.title
+    const details = document.createElement('p')
+    details.textContent = `${formatUtc(broadcast.start)} · ${broadcast.lifecycle} · ${broadcast.privacy || 'visibility unavailable'} · ID: ${broadcast.id}`
+    info.append(heading, details)
+    const actions = document.createElement('div')
+    actions.className = 'broadcast-actions'
+    const edit = document.createElement('button')
+    edit.type = 'button'
+    edit.className = 'secondary'
+    edit.textContent = 'Edit'
+    edit.setAttribute('aria-label', `Edit ${broadcast.title}`)
+    edit.disabled = !utcInput(broadcast.start) || !['public', 'private', 'unlisted'].includes(broadcast.privacy)
+    edit.addEventListener('click', () => editBroadcast(broadcast))
+    const remove = document.createElement('button')
+    remove.type = 'button'
+    remove.className = 'secondary'
+    remove.textContent = 'Delete'
+    remove.setAttribute('aria-label', `Delete ${broadcast.title}`)
+    remove.addEventListener('click', () => {
+      deletingBroadcast = broadcast
+      $('delete-description').textContent = `"${broadcast.title}" · ${formatUtc(broadcast.start)} · ${broadcast.lifecycle} · ID: ${broadcast.id}`
+      $('delete-confirmation').value = ''
+      $('delete-error').hidden = true
+      $('delete-dialog').showModal()
+      $('delete-confirmation').focus()
+    })
+    actions.append(edit, remove)
+    card.append(info, actions)
+    return card
+  })
+  $('broadcast-list').replaceChildren(...cards)
+  $('broadcast-count').textContent = broadcasts.length
+    ? `${broadcasts.length} broadcast${broadcasts.length === 1 ? '' : 's'} on your channel.`
+    : 'No broadcasts found on this channel.'
+}
+
+async function loadBroadcasts() {
+  const result = await api('/api/broadcasts/list', {})
+  renderBroadcasts(result.broadcasts)
+}
+
+function editBroadcast(broadcast) {
+  editingBroadcast = broadcast
+  $('editor-heading').textContent = broadcast.title
+  $('edit-title').value = broadcast.title
+  $('edit-description').value = broadcast.description
+  $('edit-privacy').value = broadcast.privacy
+  $('edit-start').value = utcInput(broadcast.start)
+  $('edit-end').value = utcInput(broadcast.end)
+  const canSchedule = ['created', 'ready'].includes(broadcast.lifecycle) && Date.parse(broadcast.start) !== 0
+  $('edit-start').disabled = !canSchedule
+  $('edit-end').disabled = !canSchedule
+  $('broadcast-editor').hidden = false
+  $('broadcast-editor').scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  $('edit-title').focus()
+}
+
+$('refresh-broadcasts').addEventListener('click', async () => {
+  managementBusy = true
+  $('refresh-broadcasts').disabled = true
+  try {
+    message('')
+    await loadBroadcasts()
+    editingBroadcast = null
+    $('broadcast-editor').hidden = true
+  } catch (error) { message(error.message) } finally {
+    managementBusy = false
+    $('refresh-broadcasts').disabled = !lastAccount
+  }
+})
+
+$('cancel-edit').addEventListener('click', () => {
+  editingBroadcast = null
+  $('broadcast-editor').hidden = true
+})
+$('broadcast-editor').addEventListener('submit', async event => {
+  event.preventDefault()
+  if (!editingBroadcast || managementBusy) return
+  managementBusy = true
+  const submit = event.currentTarget.querySelector('[type="submit"]')
+  submit.disabled = true
+  try {
+    message('')
+    const broadcast = editingBroadcast
+    const data = {
+      id: broadcast.id, revision: broadcast.revision,
+      title: $('edit-title').value, description: $('edit-description').value, privacy: $('edit-privacy').value,
+      start: fromUtcInput($('edit-start').value, broadcast.start), end: fromUtcInput($('edit-end').value, broadcast.end)
+    }
+    invalidate()
+    await api('/api/broadcasts/update', data)
+    editingBroadcast = null
+    $('broadcast-editor').hidden = true
+    try { await loadBroadcasts(); message('Broadcast updated.') } catch (error) {
+      clearBroadcasts()
+      message(`Broadcast updated, but the list could not be refreshed: ${error.message}`)
+    }
+  } catch (error) { message(`Could not save the broadcast. If the connection was interrupted, refresh before retrying. ${error.message}`) } finally {
+    managementBusy = false
+    submit.disabled = false
+  }
+})
+
+$('cancel-delete').addEventListener('click', () => $('delete-dialog').close())
+$('delete-dialog').addEventListener('cancel', event => { if (managementBusy) event.preventDefault() })
+$('delete-dialog').addEventListener('close', () => { deletingBroadcast = null })
+$('delete-form').addEventListener('submit', async event => {
+  event.preventDefault()
+  if (!deletingBroadcast || managementBusy) return
+  if ($('delete-confirmation').value !== 'DELETE') {
+    $('delete-error').textContent = 'Type DELETE to confirm deletion.'
+    $('delete-error').hidden = false
+    return
+  }
+  managementBusy = true
+  const submit = event.currentTarget.querySelector('[type="submit"]')
+  submit.disabled = true
+  $('cancel-delete').disabled = true
+  try {
+    message('')
+    const { id, revision } = deletingBroadcast
+    invalidate()
+    await api('/api/broadcasts/delete', { id, revision, confirmation: $('delete-confirmation').value })
+    $('delete-dialog').close()
+    $('broadcast-editor').hidden = true
+    editingBroadcast = null
+    try { await loadBroadcasts(); message('Broadcast deleted.') } catch (error) {
+      clearBroadcasts()
+      message(`Broadcast deleted, but the list could not be refreshed: ${error.message}`)
+    }
+  } catch (error) {
+    $('delete-error').textContent = `Could not delete the broadcast. If the connection was interrupted, refresh before retrying. ${error.message}`
+    $('delete-error').hidden = false
+  } finally {
+    managementBusy = false
+    submit.disabled = false
+    $('cancel-delete').disabled = false
+  }
+})
 
 function input(type, label, value = '') {
   const element = document.createElement('input')
@@ -119,6 +306,7 @@ async function poll() {
     const id = result.account?.channel.id ?? ''
     if (id !== lastAccount) {
       lastAccount = id
+      clearBroadcasts()
       if (result.account) {
         setStreams(result.account)
         $('account').textContent = `Connected: ${result.account.channel.title}`
@@ -132,6 +320,7 @@ async function poll() {
     $('configure').disabled = result.busy || authPending
     $('review').disabled = result.busy
     $('run').disabled = result.busy
+    $('refresh-broadcasts').disabled = result.busy || managementBusy || !result.account
     const jobError = result.job.status === 'error' ? result.job.messages.at(-1) : ''
     if (jobError && jobError !== lastJobError) {
       message(jobError)
@@ -152,6 +341,7 @@ $('connect').addEventListener('click', async () => {
   $('configure').disabled = true
   try {
     message('')
+    clearBroadcasts()
     const result = await api('/api/auth', {})
     if (result.url) window.open(result.url, '_blank', 'noopener,noreferrer')
     $('account').textContent = 'Finish signing in in your browser.'

@@ -32,7 +32,10 @@ function fakeApi() {
     failCreate(error) { failure = error },
     async listAll(_token, endpoint) {
       if (endpoint.endsWith('/channels')) return [{ id: 'channel', snippet: { title: 'Channel' } }]
-      if (endpoint.endsWith('/liveStreams')) return [{ id: 'stream', snippet: { title: 'Stream' }, contentDetails: { isReusable: true }, status: { streamStatus: 'inactive' } }]
+      if (endpoint.endsWith('/liveStreams')) return [
+        { id: 'stream', snippet: { title: 'Stream' }, contentDetails: { isReusable: true }, status: { streamStatus: 'inactive' } },
+        { id: 'other-stream', snippet: { title: 'Other stream' }, contentDetails: { isReusable: true }, status: { streamStatus: 'inactive' } }
+      ]
       if (endpoint.endsWith('/liveBroadcasts')) return structuredClone(broadcasts)
       if (endpoint.endsWith('/playlistItems')) return [...playlist].map(id => ({ snippet: { resourceId: { videoId: id } } }))
       throw new Error(`Unexpected list: ${endpoint}`)
@@ -134,6 +137,55 @@ test('resume updates matching broadcasts without creating duplicates', async () 
     assert.equal(api.playlist.size, 2)
     assert.equal(api.calls.filter(call => call.endpoint.endsWith('/liveBroadcasts') && call.options.method === 'POST').length, 2)
   })
+})
+
+test('per-session overrides reach YouTube while other sessions retain defaults', async () => {
+  await withDirectory(async (directory, remember) => {
+    const api = fakeApi()
+    const input = {
+      ...event(), deferThumbnails: false,
+      sessions: [
+        { topic: 'Late', start: `${future}11:00`, end: `${future}12:00`, speaker: 'Speaker',
+          overrides: { title: 'Custom title', description: '', visibility: 'private', category: '27',
+            madeForKids: true, streamId: 'other-stream', playlist: 'other-playlist', autoStart: true,
+            deferThumbnails: false, thumbnailMode: 'custom' } },
+        { topic: 'Early', start: `${future}09:00`, end: `${future}10:00`, speaker: '' }
+      ]
+    }
+    const plan = await preparePlan('token', input, directory, api)
+    remember(plan.event.id)
+    assert.deepEqual(plan.event.sessions.map(row => row.sourceIndex), [1, 0])
+    assert.equal(plan.event.sessions[1].description, '')
+    const images = [{ bytes: Buffer.from('default image'), mime: 'image/png' }, { bytes: Buffer.from('custom image'), mime: 'image/jpeg' }]
+    await runPlan('token', plan, directory, images, () => {}, api)
+    const creates = api.calls.filter(call => call.endpoint.endsWith('/liveBroadcasts') && call.options.method === 'POST')
+    assert.equal(creates[0].options.json.snippet.title, 'Conference - Early (1)')
+    assert.equal(creates[1].options.json.snippet.title, 'Custom title')
+    assert.equal(creates[1].options.json.snippet.description, '')
+    assert.equal(creates[1].options.json.snippet.categoryId, '27')
+    assert.deepEqual(creates[1].options.json.status, { privacyStatus: 'private', selfDeclaredMadeForKids: true })
+    assert.equal(creates[1].options.json.contentDetails.enableAutoStart, true)
+    const bindings = api.calls.filter(call => call.endpoint.endsWith('/liveBroadcasts/bind'))
+    assert.deepEqual(bindings.map(call => call.params.streamId), ['stream', 'other-stream'])
+    const insertions = api.calls.filter(call => call.endpoint.endsWith('/playlistItems') && call.options.method === 'POST')
+    assert.deepEqual(insertions.map(call => call.options.json.snippet.playlistId), ['playlist', 'other-playlist'])
+    const uploads = api.calls.filter(call => call.endpoint.endsWith('/thumbnails/set'))
+    assert.deepEqual(uploads.map(call => call.options.body.toString()), ['default image', 'custom image'])
+    const resumed = await preparePlan('token', input, directory, api)
+    await runPlan('token', resumed, directory, images, () => {}, api)
+    assert.equal(api.calls.filter(call => call.endpoint.endsWith('/thumbnails/set')).length, 2)
+    assert.equal(api.broadcasts.length, 2)
+  })
+})
+
+test('invalid overrides are rejected rather than silently defaulted', () => {
+  const input = event()
+  input.sessions[0].overrides = { visibility: null }
+  assert.throws(() => validateEvent(input), /Invalid broadcast settings/)
+  input.sessions[0].overrides = { playlist: null }
+  assert.throws(() => validateEvent(input), /Invalid playlist/)
+  input.sessions[0].overrides = { unsupported: true }
+  assert.throws(() => validateEvent(input), /Invalid overrides/)
 })
 
 test('rate-limit rejection is resumable; uncertain creation is not retried blindly', async () => {

@@ -81,6 +81,12 @@ export function validateEvent(input, now = Date.now()) {
   latest.setUTCFullYear(latest.getUTCFullYear() + 3)
   const sessions = input.sessions.map((row, i) => {
     if (!row || typeof row !== 'object') throw new Error(`Invalid session ${i + 1}.`)
+    const overrides = row.overrides === undefined ? {} : row.overrides
+    if (!overrides || typeof overrides !== 'object' || Array.isArray(overrides) ||
+        Object.keys(overrides).some(key => !['title', 'description', 'visibility', 'category', 'madeForKids',
+          'streamId', 'playlist', 'autoStart', 'deferThumbnails', 'thumbnailMode'].includes(key))) {
+      throw new Error(`Invalid overrides for session ${i + 1}.`)
+    }
     const topic = text(row.topic, `Session ${i + 1} topic`, 70)
     const speaker = text(row.speaker ?? '', `Session ${i + 1} speaker`, 150)
     if (!topic || /[<>]/.test(topic)) throw new Error(`Session ${i + 1} needs a topic without < or >.`)
@@ -90,7 +96,31 @@ export function validateEvent(input, now = Date.now()) {
       throw new Error(`Session ${i + 1} must start in the future and end after it starts.`)
     }
     if (Date.parse(start) > latest.getTime()) throw new Error(`Session ${i + 1} starts more than three years from now; YouTube does not allow it yet.`)
-    return { topic, speaker, start, end }
+    const choose = (key, fallback) => Object.hasOwn(overrides, key) ? overrides[key] : fallback
+    const selectedPlaylist = choose('playlist', input.playlist ?? '')
+    if (typeof selectedPlaylist !== 'string') throw new Error(`Invalid playlist for session ${i + 1}.`)
+    const chosen = {
+      visibility: choose('visibility', input.visibility),
+      category: choose('category', input.category),
+      madeForKids: choose('madeForKids', input.madeForKids),
+      streamId: text(choose('streamId', streamId), `Session ${i + 1} stream`, 200),
+      playlist: playlistId(selectedPlaylist),
+      autoStart: choose('autoStart', input.autoStart),
+      deferThumbnails: choose('deferThumbnails', input.deferThumbnails),
+      thumbnailMode: choose('thumbnailMode', 'inherit')
+    }
+    if (!chosen.streamId || !['public', 'private', 'unlisted'].includes(chosen.visibility) ||
+        !categories.has(chosen.category) || typeof chosen.madeForKids !== 'boolean' ||
+        typeof chosen.autoStart !== 'boolean' || typeof chosen.deferThumbnails !== 'boolean' ||
+        !['inherit', 'none', 'custom'].includes(chosen.thumbnailMode)) {
+      throw new Error(`Invalid broadcast settings for session ${i + 1}.`)
+    }
+    const titleOverride = Object.hasOwn(overrides, 'title') ? text(overrides.title, `Session ${i + 1} title`, 100) : null
+    const descriptionOverride = Object.hasOwn(overrides, 'description') ? text(overrides.description, `Session ${i + 1} description`, 5000) : null
+    if (titleOverride !== null && (!titleOverride || /[<>]/.test(titleOverride))) {
+      throw new Error(`Session ${i + 1} needs a title without < or >.`)
+    }
+    return { topic, speaker, start, end, sourceIndex: i, ...chosen, titleOverride, descriptionOverride }
   }).sort((a, b) => a.start.localeCompare(b.start))
   const counts = new Map()
   for (let i = 0; i < sessions.length; i++) {
@@ -98,8 +128,10 @@ export function validateEvent(input, now = Date.now()) {
     if (i && session.start === sessions[i - 1].start) throw new Error('Two sessions cannot have the same start time.')
     const count = (counts.get(session.topic) ?? 0) + 1
     counts.set(session.topic, count)
-    session.title = `${name} - ${session.topic} (${count})`
-    session.description = [description, session.speaker ? `Speaker: ${session.speaker}` : ''].filter(Boolean).join(' | ')
+    session.title = session.titleOverride ?? `${name} - ${session.topic} (${count})`
+    session.description = session.descriptionOverride ?? [description, session.speaker ? `Speaker: ${session.speaker}` : ''].filter(Boolean).join(' | ')
+    delete session.titleOverride
+    delete session.descriptionOverride
     if (session.title.length > 100 || session.description.length > 5000) throw new Error(`Title or description is too long for ${session.topic}.`)
   }
   const id = hash(JSON.stringify({ name, sessions: sessions.map(({ title, start, end }) => ({ title, start, end })) }))
@@ -162,13 +194,16 @@ export async function preparePlan(token, input, directory, api = { request, list
       state.sessions.some((record, i) => !record || record.title !== event.sessions[i].title))) {
     throw new Error('Saved progress belongs to a different channel or is invalid.')
   }
-  const stream = account.streams.find(item => item.id === event.streamId)
-  if (!stream || !['ready', 'inactive'].includes(stream.status)) throw new Error('Choose an inactive reusable stream from this channel.')
-  let playlist = null
-  if (event.playlist) {
-    const response = await api.request(token, 'youtube/v3/playlists', { part: 'snippet', id: event.playlist })
-    playlist = response.items?.[0]
-    if (!playlist || playlist.snippet.channelId !== account.channel.id) throw new Error('Playlist not found on this channel.')
+  const streams = event.sessions.map(session => account.streams.find(item => item.id === session.streamId))
+  if (streams.some(stream => !stream || !['ready', 'inactive'].includes(stream.status))) {
+    throw new Error('Choose an inactive reusable stream from this channel for every session.')
+  }
+  const playlists = new Map()
+  for (const id of new Set(event.sessions.map(session => session.playlist).filter(Boolean))) {
+    const response = await api.request(token, 'youtube/v3/playlists', { part: 'snippet', id })
+    const playlist = response.items?.[0]
+    if (!playlist || playlist.snippet.channelId !== account.channel.id) throw new Error(`Playlist ${id} not found on this channel.`)
+    playlists.set(id, playlist)
   }
   const broadcasts = await api.listAll(token, 'youtube/v3/liveBroadcasts', { part: 'snippet,status,contentDetails', mine: 'true' })
   const matches = matchBroadcasts(event.sessions, broadcasts, account.channel.id, state)
@@ -180,19 +215,19 @@ export async function preparePlan(token, input, directory, api = { request, list
       throw new Error(`A previous ${p.operation} for "${event.sessions[p.index].title}" has an uncertain outcome. Verify it before retrying; no changes were made.`)
     }
   }
-  const membership = new Set()
-  if (event.playlist) {
-    const items = await api.listAll(token, 'youtube/v3/playlistItems', { part: 'snippet', playlistId: event.playlist })
-    items.forEach(item => { if (item.snippet?.resourceId?.videoId) membership.add(item.snippet.resourceId.videoId) })
-    if (state?.pending?.operation === 'playlist' &&
-        (state.pending.playlist !== event.playlist || !membership.has(matches[state.pending.index]?.id))) {
-      throw new Error('A previous playlist addition has an uncertain outcome. Check the playlist before retrying.')
+  const membership = new Map()
+  for (const id of playlists.keys()) {
+    const items = await api.listAll(token, 'youtube/v3/playlistItems', { part: 'snippet', playlistId: id })
+    membership.set(id, new Set(items.map(item => item.snippet?.resourceId?.videoId).filter(Boolean)))
+  }
+  if (state?.pending?.operation === 'playlist') {
+    const { index, playlist } = state.pending
+    if (event.sessions[index].playlist !== playlist || !membership.get(playlist)?.has(matches[index]?.id)) {
+      throw new Error('A previous playlist addition has an uncertain outcome. Check the original playlist before retrying.')
     }
-  } else if (state?.pending?.operation === 'playlist') {
-    throw new Error('Choose the original playlist to resolve the interrupted playlist addition.')
   }
   const statuses = []
-  for (const broadcast of matches) {
+  for (const [index, broadcast] of matches.entries()) {
     if (!broadcast) { statuses.push(null); continue }
     const response = await api.request(token, 'youtube/v3/videos', { part: 'status', id: broadcast.id })
     const video = response.items?.[0]
@@ -203,12 +238,12 @@ export async function preparePlan(token, input, directory, api = { request, list
       throw new Error(`Cannot safely preserve settings for "${broadcast.snippet.title}".`)
     }
     statuses.push({
-      privacyStatus: event.visibility, selfDeclaredMadeForKids: event.madeForKids,
+      privacyStatus: event.sessions[index].visibility, selfDeclaredMadeForKids: event.sessions[index].madeForKids,
       embeddable: s.embeddable, publicStatsViewable: s.publicStatsViewable, license: s.license,
       ...(s.containsSyntheticMedia === undefined ? {} : { containsSyntheticMedia: s.containsSyntheticMedia })
     })
   }
-  return { event, state, account, stream, playlist, matches, statuses, membership }
+  return { event, state, account, streams, playlists, matches, statuses, membership }
 }
 
 export async function runPlan(token, plan, directory, thumbnail, report, api = { request, listAll }) {
@@ -217,25 +252,28 @@ export async function runPlan(token, plan, directory, thumbnail, report, api = {
     version: 1, channelId: account.channel.id,
     sessions: event.sessions.map(session => ({ title: session.title }))
   }
-  const imageHash = thumbnail ? hash(thumbnail.bytes) : ''
   for (let i = 0; i < matches.length; i++) {
+    const image = Array.isArray(thumbnail) ? thumbnail[i] : thumbnail
+    const imageHash = image ? hash(image.bytes) : ''
     const broadcast = matches[i]
     if (!broadcast) continue
     const record = state.sessions[i]
     if (record.id && record.id !== broadcast.id) throw new Error('Saved broadcast changed after planning.')
     record.id = broadcast.id
-    record.bound = broadcast.contentDetails?.boundStreamId === event.streamId
-    if (thumbnail && record.thumbnailHash !== imageHash) delete record.thumbnailHash
+    record.bound = broadcast.contentDetails?.boundStreamId === event.sessions[i].streamId
+    if (image && record.thumbnailHash !== imageHash) delete record.thumbnailHash
   }
   delete state.pending
   saveState(directory, event.id, state)
   for (let i = 0; i < event.sessions.length; i++) {
     const session = event.sessions[i]
+    const image = Array.isArray(thumbnail) ? thumbnail[i] : thumbnail
+    const imageHash = image ? hash(image.bytes) : ''
     const record = state.sessions[i]
     const existing = matches[i]
     report(`${i + 1}/${event.sessions.length}: ${existing ? 'Updating' : 'Creating'} ${session.title}`)
     async function step(operation, action, saveResult) {
-      state.pending = { index: i, operation, ...(operation === 'playlist' ? { playlist: event.playlist } : {}) }
+      state.pending = { index: i, operation, ...(operation === 'playlist' ? { playlist: session.playlist } : {}) }
       saveState(directory, event.id, state)
       try {
         const result = await action()
@@ -255,7 +293,7 @@ export async function runPlan(token, plan, directory, thumbnail, report, api = {
       await api.request(token, 'youtube/v3/liveBroadcasts', { part: 'snippet' }, {
         method: 'PUT', json: { id: record.id, snippet: {
           title: session.title, description: session.description, scheduledStartTime: session.start,
-          scheduledEndTime: session.end, categoryId: event.category
+          scheduledEndTime: session.end, categoryId: session.category
         } }
       })
       await api.request(token, 'youtube/v3/videos', { part: 'status' }, {
@@ -264,9 +302,9 @@ export async function runPlan(token, plan, directory, thumbnail, report, api = {
     } else {
       await step('create', () => api.request(token, 'youtube/v3/liveBroadcasts', { part: 'snippet,status,contentDetails' }, {
         method: 'POST', json: {
-          snippet: { title: session.title, description: session.description, scheduledStartTime: session.start, scheduledEndTime: session.end, categoryId: event.category },
-          status: { privacyStatus: event.visibility, selfDeclaredMadeForKids: event.madeForKids },
-          contentDetails: { enableAutoStart: event.autoStart, enableAutoStop: false, monitorStream: { enableMonitorStream: false } }
+          snippet: { title: session.title, description: session.description, scheduledStartTime: session.start, scheduledEndTime: session.end, categoryId: session.category },
+          status: { privacyStatus: session.visibility, selfDeclaredMadeForKids: session.madeForKids },
+          contentDetails: { enableAutoStart: session.autoStart, enableAutoStop: false, monitorStream: { enableMonitorStream: false } }
         }
       }), result => {
         if (!result.id) throw new Error('YouTube did not return a broadcast ID.')
@@ -274,19 +312,21 @@ export async function runPlan(token, plan, directory, thumbnail, report, api = {
       })
     }
     if (!record.bound) {
-      await step('bind', () => api.request(token, 'youtube/v3/liveBroadcasts/bind', { part: 'id', id: record.id, streamId: event.streamId }, { method: 'POST' }), () => { record.bound = true })
+      await step('bind', () => api.request(token, 'youtube/v3/liveBroadcasts/bind', { part: 'id', id: record.id, streamId: session.streamId }, { method: 'POST' }), () => { record.bound = true })
     }
-    if (event.playlist && !membership.has(record.id)) {
+    const playlistItems = membership.get(session.playlist)
+    if (session.playlist && !playlistItems.has(record.id)) {
       await step('playlist', () => api.request(token, 'youtube/v3/playlistItems', { part: 'snippet' }, {
-        method: 'POST', json: { snippet: { playlistId: event.playlist, resourceId: { kind: 'youtube#video', videoId: record.id } } }
-      }), () => { membership.add(record.id) })
+        method: 'POST', json: { snippet: { playlistId: session.playlist, resourceId: { kind: 'youtube#video', videoId: record.id } } }
+      }), () => { playlistItems.add(record.id) })
     }
-    if (thumbnail && !event.deferThumbnails && record.thumbnailHash !== imageHash) {
+    if (image && !session.deferThumbnails && record.thumbnailHash !== imageHash) {
       await step('thumbnail', () => api.request(token, 'upload/youtube/v3/thumbnails/set', { videoId: record.id, uploadType: 'media' }, {
-        method: 'POST', contentType: thumbnail.mime, body: thumbnail.bytes
+        method: 'POST', contentType: image.mime, body: image.bytes
       }), () => { record.thumbnailHash = imageHash })
     }
     report(`Done: ${session.title} https://youtu.be/${record.id}`)
   }
-  return { count: event.sessions.length, thumbnailsDeferred: event.deferThumbnails || !thumbnail }
+  return { count: event.sessions.length, thumbnailsDeferred: event.sessions.some((session, i) =>
+    session.deferThumbnails || !(Array.isArray(thumbnail) ? thumbnail[i] : thumbnail)) }
 }

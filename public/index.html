@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="tjc-token" content="__CSRF_TOKEN__">
+  <title>TJC Tools - Stream scheduler</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <div class="workspace">
+    <aside class="sidebar">
+      <div class="brand">
+        <img src="/brand.png" alt="" width="44" height="44">
+        <div><strong>TJC Tools</strong><span>Stream scheduler</span></div>
+      </div>
+      <nav aria-label="Scheduler sections">
+        <span class="nav-title">Your workflow</span>
+        <a href="#connection"><span>01</span> YouTube account</a>
+        <a href="#event"><span>02</span> Event details</a>
+        <a href="#session-section"><span>03</span> Sessions</a>
+        <a href="#review-section"><span>04</span> Review &amp; schedule</a>
+      </nav>
+      <p class="sidebar-note">Review each session before it goes live.</p>
+    </aside>
+    <main>
+      <header class="page-header">
+        <div>
+          <p class="product-label">YouTube live</p>
+          <h1>Stream scheduler</h1>
+          <p>Bring your sessions together and get ready to go live.</p>
+        </div>
+        <div class="header-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+      </header>
+
+      <div class="content">
+        <section id="connection" aria-labelledby="connection-title">
+          <div class="section-intro">
+            <div><p class="step-label">Step 1</p><h2 id="connection-title">Connect YouTube</h2></div>
+            <p>Sign in to the channel where you want to schedule your broadcasts.</p>
+          </div>
+          <div class="connection-panel">
+            <div class="connection-copy">
+              <span class="connection-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="currentColor"><path d="M21.6 7.2a2.8 2.8 0 0 0-2-2C17.9 4.7 12 4.7 12 4.7s-5.9 0-7.6.5a2.8 2.8 0 0 0-2 2A29 29 0 0 0 2 12a29 29 0 0 0 .4 4.8 2.8 2.8 0 0 0 2 2c1.7.5 7.6.5 7.6.5s5.9 0 7.6-.5a2.8 2.8 0 0 0 2-2A29 29 0 0 0 22 12a29 29 0 0 0-.4-4.8ZM10 15.1V8.9l5.2 3.1-5.2 3.1Z"/></svg>
+              </span>
+              <div><strong>Your channel</strong><p id="account" role="status">Not connected.</p></div>
+            </div>
+            <button id="connect" type="button">Sign in with Google</button>
+          </div>
+          <details class="setup">
+            <summary>Google app setup</summary>
+            <p>The app needs a Google OAuth desktop client configured once. Change it here if you move or replace the client file.</p>
+            <button id="configure" type="button" class="secondary">Choose Google client file</button>
+          </details>
+        </section>
+
+        <section id="event" aria-labelledby="event-title">
+          <div class="section-intro">
+            <div><p class="step-label">Step 2</p><h2 id="event-title">Event details</h2></div>
+            <p>These settings apply across your sessions. You can review everything before scheduling.</p>
+          </div>
+          <div class="grid">
+            <label>Event name <input id="name" placeholder="e.g. Training Course 2027" required maxlength="80"></label>
+            <label>Time zone <input id="timezone" value="Europe/London" required><small>Use an IANA time zone, e.g. Europe/London.</small></label>
+            <label>Visibility <select id="visibility"><option value="unlisted">Unlisted</option><option value="private">Private</option><option value="public">Public</option></select></label>
+            <label>Category <select id="category">
+              <option value="29">Nonprofits &amp; Activism</option><option value="22">People &amp; Blogs</option>
+              <option value="27">Education</option><option value="10">Music</option><option value="24">Entertainment</option>
+              <option value="1">Film &amp; Animation</option><option value="2">Autos &amp; Vehicles</option>
+              <option value="15">Pets &amp; Animals</option><option value="17">Sports</option><option value="19">Travel &amp; Events</option>
+              <option value="20">Gaming</option><option value="23">Comedy</option><option value="25">News &amp; Politics</option>
+              <option value="26">Howto &amp; Style</option><option value="28">Science &amp; Technology</option>
+            </select></label>
+            <label>Audience <select id="audience"><option value="no">Not made for kids</option><option value="yes">Made for kids</option></select></label>
+            <label>Reusable stream <select id="stream" required><option value="">Connect an account first</option></select><small>Your stream key is never displayed.</small></label>
+            <label>Playlist URL or ID <input id="playlist" placeholder="Optional"></label>
+            <label>Thumbnail <input id="thumbnail" type="file" accept="image/png,image/jpeg"><small>PNG or JPEG, up to 10 MiB. Select again after reloading.</small></label>
+          </div>
+          <label class="description-field">Default description <textarea id="description" rows="3" maxlength="4500" placeholder="Add a description for your broadcasts"></textarea><small>A speaker is added only when provided.</small></label>
+          <div class="checks">
+            <label><input id="defer" type="checkbox" checked> Defer thumbnail uploads</label>
+            <label><input id="autoStart" type="checkbox"> Enable auto-start for new broadcasts</label>
+          </div>
+          <p class="notice"><strong>A note about auto-start</strong> A shared stream key can start the wrong broadcast. Existing auto-start settings are preserved. Disable live chat separately in YouTube Studio.</p>
+        </section>
+
+        <section id="session-section" aria-labelledby="sessions-title">
+          <div class="section-intro">
+            <div><p class="step-label">Step 3</p><h2 id="sessions-title">Sessions</h2></div>
+            <p>Enter local times in the selected time zone. Topics are numbered separately.</p>
+          </div>
+          <div class="session-toolbar">
+            <div class="toolbar-group">
+              <button id="add" type="button">Add session</button>
+              <label class="file-button">Import CSV <input id="csv" type="file" accept=".csv,text/csv"></label>
+            </div>
+            <div class="toolbar-group">
+              <button id="save-project" type="button" class="secondary">Save event</button>
+              <label class="file-button">Load event <input id="load-project" type="file" accept=".json,application/json"></label>
+            </div>
+          </div>
+          <small>CSV columns: topic,start,end,speaker. Dates use YYYY-MM-DD HH:mm; speaker is optional. Import replaces the current rows.</small>
+          <div class="table-wrap">
+            <table class="sessions-table">
+              <thead><tr><th>Topic</th><th>Start</th><th>End</th><th>Speaker</th><th><span class="sr-only">Remove</span></th></tr></thead>
+              <tbody id="sessions"></tbody>
+            </table>
+          </div>
+        </section>
+
+        <section id="review-section" aria-labelledby="review-title">
+          <div class="section-intro">
+            <div><p class="step-label">Step 4</p><h2 id="review-title">Review and schedule</h2></div>
+            <p>We'll check for existing broadcasts and show you the changes before anything is scheduled.</p>
+          </div>
+          <div class="review-box">
+            <p>Existing broadcasts are matched by channel, title and start time. Ambiguous matches stop the run.</p>
+            <label class="verification"><input id="confirmMissing" type="checkbox"> Only if asked: I independently verified that the interrupted broadcast was not created.</label>
+            <button id="review" type="button">Review plan</button>
+          </div>
+          <div id="plan" hidden>
+            <h3>Proposed changes</h3>
+            <p id="plan-summary"></p>
+            <div class="table-wrap"><table><thead><tr><th>Action</th><th>Broadcast</th><th>Start (UTC)</th><th>End (UTC)</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
+            <button id="run" type="button">Confirm and schedule</button>
+          </div>
+          <pre id="progress" aria-live="polite"></pre>
+        </section>
+      </div>
+    </main>
+  </div>
+  <div id="message-wrap" hidden><p id="message" role="alert"></p><button id="dismiss-message" type="button" aria-label="Dismiss message">×</button></div>
+</body>
+</html>

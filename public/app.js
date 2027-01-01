@@ -12,6 +12,13 @@ let editingBroadcast = null
 let deletingBroadcast = null
 let connected = false
 let signInInProgress = false
+let formRevision = 0
+let previewUrls = []
+let defaultPreviewUrl
+let editingSession = null
+let pdfCandidates = []
+const sessionOptions = new WeakMap()
+const sessionImages = new WeakMap()
 
 function showView() {
   const view = ['scheduler', 'broadcasts', 'settings'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'overview'
@@ -58,8 +65,11 @@ function message(value) {
 $('dismiss-message').addEventListener('click', () => message(''))
 
 function invalidate() {
+  formRevision++
   preparedEvent = null
   $('plan').hidden = true
+  for (const url of previewUrls) URL.revokeObjectURL(url)
+  previewUrls = []
 }
 
 function clearBroadcasts() {
@@ -243,6 +253,10 @@ function input(type, label, value = '') {
 
 function makeRow(session = {}) {
   const row = document.createElement('tr')
+  if (session.overrides !== undefined && (!session.overrides || typeof session.overrides !== 'object' || Array.isArray(session.overrides))) {
+    throw new Error('Invalid session settings in event file.')
+  }
+  sessionOptions.set(row, { ...(session.overrides ?? {}) })
   for (const [type, name] of [['text', 'topic'], ['datetime-local', 'start'], ['datetime-local', 'end'], ['text', 'speaker']]) {
     const cell = document.createElement('td')
     cell.dataset.label = name[0].toUpperCase() + name.slice(1)
@@ -253,15 +267,115 @@ function makeRow(session = {}) {
     row.append(cell)
   }
   const cell = document.createElement('td')
+  const actions = document.createElement('div')
+  actions.className = 'session-actions'
+  const options = document.createElement('button')
+  options.type = 'button'
+  options.className = 'secondary'
+  options.dataset.action = 'options'
+  options.addEventListener('click', () => openSessionOptions(row))
+  actions.append(options)
   const remove = document.createElement('button')
   remove.type = 'button'
   remove.className = 'secondary'
   remove.textContent = 'Remove'
   remove.addEventListener('click', () => { row.remove(); invalidate() })
-  cell.append(remove)
+  actions.append(remove)
+  cell.append(actions)
   row.append(cell)
+  updateOptionsLabel(row)
   return row
 }
+
+function updateOptionsLabel(row) {
+  const count = Object.keys(sessionOptions.get(row)).length
+  const button = row.querySelector('[data-action="options"]')
+  button.textContent = count ? `Settings (${count})` : 'Settings'
+  button.setAttribute('aria-label', `Session settings${count ? `, ${count} overrides` : ', using defaults'}`)
+}
+
+function openSessionOptions(row) {
+  editingSession = row
+  const options = sessionOptions.get(row)
+  $('session-options-title').textContent = `Session settings: ${row.querySelector('[data-field="topic"]').value || 'Untitled'}`
+  $('override-title-on').checked = Object.hasOwn(options, 'title')
+  $('override-title').value = options.title ?? ''
+  $('override-description-on').checked = Object.hasOwn(options, 'description')
+  $('override-description').value = options.description ?? ''
+  $('override-visibility').value = options.visibility ?? ''
+  $('override-category').replaceChildren(new Option('Use default', ''), ...[...$('category').options].map(option => new Option(option.textContent, option.value)))
+  $('override-category').value = options.category ?? ''
+  $('override-audience').value = options.madeForKids === undefined ? '' : String(options.madeForKids)
+  $('override-stream').replaceChildren(new Option('Use default', ''), ...[...$('stream').options].filter(option => option.value).map(option => {
+    const copy = new Option(option.textContent, option.value)
+    copy.disabled = option.disabled
+    return copy
+  }))
+  if (options.streamId && ![...$('override-stream').options].some(option => option.value === options.streamId)) {
+    $('override-stream').add(new Option(`${options.streamId} (not available)`, options.streamId))
+  }
+  $('override-stream').value = options.streamId ?? ''
+  $('override-playlist-mode').value = options.playlist === undefined ? 'inherit' : options.playlist ? 'custom' : 'none'
+  $('override-playlist').value = options.playlist ?? ''
+  $('override-auto').value = options.autoStart === undefined ? '' : String(options.autoStart)
+  $('override-defer').value = options.deferThumbnails === undefined ? '' : String(options.deferThumbnails)
+  $('override-thumbnail-mode').value = options.thumbnailMode ?? 'inherit'
+  $('override-thumbnail').value = ''
+  $('override-thumbnail-name').textContent = sessionImages.get(row)?.name ?? 'Select a PNG or JPEG if using a different image.'
+  $('session-options-error').hidden = true
+  syncSessionOptions()
+  $('session-dialog').showModal()
+}
+
+function syncSessionOptions() {
+  $('override-title').disabled = !$('override-title-on').checked
+  $('override-description').disabled = !$('override-description-on').checked
+  $('override-playlist').disabled = $('override-playlist-mode').value !== 'custom'
+  $('override-thumbnail').disabled = $('override-thumbnail-mode').value !== 'custom'
+}
+for (const id of ['override-title-on', 'override-description-on', 'override-playlist-mode', 'override-thumbnail-mode']) {
+  $(id).addEventListener('change', syncSessionOptions)
+}
+$('cancel-session-options').addEventListener('click', () => $('session-dialog').close())
+$('session-dialog').addEventListener('close', () => { editingSession = null })
+$('session-options-form').addEventListener('submit', event => {
+  event.preventDefault()
+  try {
+    if (!editingSession) throw new Error('Select a session first.')
+    const result = {}
+    if ($('override-title-on').checked) {
+      if (!$('override-title').value.trim()) throw new Error('Enter a custom title or use the default.')
+      result.title = $('override-title').value
+    }
+    if ($('override-description-on').checked) result.description = $('override-description').value
+    for (const [id, key] of [['override-visibility', 'visibility'], ['override-category', 'category'], ['override-stream', 'streamId']]) {
+      if ($(id).value) result[key] = $(id).value
+    }
+    for (const [id, key] of [['override-audience', 'madeForKids'], ['override-auto', 'autoStart'], ['override-defer', 'deferThumbnails']]) {
+      if ($(id).value) result[key] = $(id).value === 'true'
+    }
+    if ($('override-playlist-mode').value === 'none') result.playlist = ''
+    if ($('override-playlist-mode').value === 'custom') {
+      if (!$('override-playlist').value.trim()) throw new Error('Enter a playlist URL or ID.')
+      result.playlist = $('override-playlist').value
+    }
+    const mode = $('override-thumbnail-mode').value
+    if (mode !== 'inherit') result.thumbnailMode = mode
+    if (mode === 'custom') {
+      const file = $('override-thumbnail').files[0] ?? sessionImages.get(editingSession)
+      if (!file) throw new Error('Choose a custom thumbnail, or use the default thumbnail.')
+      if (file.size > 10 * 1024 * 1024) throw new Error('Thumbnail must be at most 10 MiB.')
+      sessionImages.set(editingSession, file)
+    } else sessionImages.delete(editingSession)
+    sessionOptions.set(editingSession, result)
+    updateOptionsLabel(editingSession)
+    invalidate()
+    $('session-dialog').close()
+  } catch (error) {
+    $('session-options-error').textContent = error.message
+    $('session-options-error').hidden = false
+  }
+})
 
 function replaceRows(sessions) {
   if (!Array.isArray(sessions) || sessions.length > 200) throw new Error('Provide at most 200 sessions.')
@@ -283,23 +397,21 @@ function eventValues() {
     autoStart: $('autoStart').checked,
     deferThumbnails: $('defer').checked,
     confirmMissing: $('confirmMissing').checked,
-    sessions: [...$('sessions').rows].map(row => Object.fromEntries(
-      [...row.querySelectorAll('input')].map(field => [field.dataset.field, field.value])
-    ))
+    sessions: [...$('sessions').rows].map(row => ({
+      ...Object.fromEntries([...row.querySelectorAll('input')].map(field => [field.dataset.field, field.value])),
+      overrides: { ...sessionOptions.get(row) }
+    }))
   }
 }
 
-async function readThumbnail() {
-  const file = $('thumbnail').files[0]
-  if (!file) return null
-  if (file.size > 10 * 1024 * 1024) throw new Error('Thumbnail must be at most 10 MiB.')
+async function fileData(file) {
   const url = await new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(reader.result)
-    reader.onerror = () => reject(new Error('Could not read the thumbnail.'))
+    reader.onerror = () => reject(new Error(`Could not read ${file.name}.`))
     reader.readAsDataURL(file)
   })
-  return { data: url.slice(url.indexOf(',') + 1) }
+  return url.slice(url.indexOf(',') + 1)
 }
 
 function setStreams(account) {
@@ -431,6 +543,80 @@ $('csv').addEventListener('change', async event => {
   } catch (error) { message(error.message) } finally { event.target.value = '' }
 })
 
+$('pdf').addEventListener('change', async event => {
+  const field = event.target
+  const file = field.files[0]
+  if (!file) return
+  field.disabled = true
+  $('pdf-review').hidden = true
+  pdfCandidates = []
+  try {
+    message('')
+    if (file.size > 8 * 1024 * 1024) throw new Error('PDF must be at most 8 MiB.')
+    const value = $('pdf-year').value
+    const year = value ? Number(value) : undefined
+    if (year !== undefined && (!Number.isInteger(year) || year < 2000 || year > 9999)) throw new Error('Enter a valid timetable year.')
+    const result = await api('/api/timetable/pdf', { data: await fileData(file), ...(year ? { year } : {}) })
+    pdfCandidates = result.candidates
+    $('pdf-warning').textContent = result.warning
+    const labels = pdfCandidates.map((candidate, index) => {
+      const label = document.createElement('label')
+      label.className = 'pdf-candidate'
+      const check = document.createElement('input')
+      check.type = 'checkbox'
+      check.dataset.index = index
+      const text = document.createElement('span')
+      text.textContent = `${candidate.start.replace('T', ' ')} – ${candidate.end.replace('T', ' ')} · ${candidate.topic} · page ${candidate.page}${candidate.ambiguous ? ' · check layout' : ''}`
+      label.append(check, text)
+      return label
+    })
+    $('pdf-candidates').replaceChildren(...labels)
+    $('pdf-review').hidden = false
+    updatePdfSelection()
+  } catch (error) { message(error.message) } finally {
+    field.value = ''
+    field.disabled = false
+  }
+})
+
+function updatePdfSelection() {
+  const count = $('pdf-candidates').querySelectorAll('input:checked').length
+  $('pdf-selection').textContent = `${count} selected of ${pdfCandidates.length}`
+  $('pdf-apply').disabled = count === 0 || count > 200
+}
+$('pdf-candidates').addEventListener('change', updatePdfSelection)
+for (const [id, checked] of [['pdf-select-all', true], ['pdf-select-none', false]]) {
+  $(id).addEventListener('click', () => {
+    $('pdf-candidates').querySelectorAll('input').forEach(input => { input.checked = checked })
+    updatePdfSelection()
+  })
+}
+$('pdf-apply').addEventListener('click', () => {
+  try {
+    const selected = [...$('pdf-candidates').querySelectorAll('input:checked')].map(input => pdfCandidates[Number(input.dataset.index)])
+    if (!selected.length || selected.length > 200) throw new Error('Select between 1 and 200 timetable entries.')
+    replaceRows(selected)
+    $('pdf-review').hidden = true
+    message('Timetable entries imported. Check each topic, speaker, date and time against the PDF.')
+  } catch (error) { message(error.message) }
+})
+
+$('thumbnail').addEventListener('change', () => {
+  if (defaultPreviewUrl) URL.revokeObjectURL(defaultPreviewUrl)
+  defaultPreviewUrl = undefined
+  const file = $('thumbnail').files[0]
+  $('default-thumbnail-preview').replaceChildren()
+  $('default-thumbnail-preview').hidden = !file
+  if (!file) return
+  defaultPreviewUrl = URL.createObjectURL(file)
+  const image = document.createElement('img')
+  image.src = defaultPreviewUrl
+  image.alt = 'Selected default thumbnail'
+  const text = document.createElement('span')
+  text.textContent = `${file.name} — upload depends on the thumbnail settings below.`
+  $('default-thumbnail-preview').append(image, text)
+})
+
 $('save-project').addEventListener('click', () => {
   const saved = eventValues()
   delete saved.confirmMissing
@@ -463,12 +649,14 @@ $('load-project').addEventListener('change', async event => {
     $('autoStart').checked = value.autoStart
     $('defer').checked = value.deferThumbnails
     $('confirmMissing').checked = false
+    $('thumbnail').value = ''
+    $('thumbnail').dispatchEvent(new Event('change'))
     preferredStream = value.streamId
     if ([...$('stream').options].some(option => option.value === preferredStream && !option.disabled)) {
       $('stream').value = preferredStream
       preferredStream = ''
     }
-    message('Event loaded. Select the thumbnail again if needed.')
+    message('Event loaded. Select default and custom thumbnails again if needed.')
   } catch (error) { message(error.message) } finally { event.target.value = '' }
 })
 
@@ -476,19 +664,68 @@ $('review').addEventListener('click', async () => {
   try {
     message('')
     invalidate()
+    const revision = formRevision
     const event = eventValues()
-    const result = await api('/api/plan', { event, thumbnail: await readThumbnail() })
-    const rows = result.sessions.map(session => {
-      const row = document.createElement('tr')
-      for (const value of [session.action, session.title, session.start, session.end]) {
-        const cell = document.createElement('td')
-        cell.textContent = value
-        row.append(cell)
-      }
-      return row
+    const rows = [...$('sessions').rows]
+    const shared = $('thumbnail').files[0]
+    const selected = rows.flatMap((row, index) => {
+      if (sessionOptions.get(row).thumbnailMode !== 'custom') return []
+      const file = sessionImages.get(row)
+      if (!file) throw new Error(`Choose the custom thumbnail for session ${index + 1} again.`)
+      return [{ index, file }]
     })
-    $('plan-rows').replaceChildren(...rows)
-    $('plan-summary').textContent = `Channel: ${result.channel}. Stream: ${result.stream}. Playlist: ${result.playlist ?? 'none'}. ${result.thumbnailsDeferred ? 'Custom thumbnails will not be uploaded.' : 'Custom thumbnails will be uploaded where needed.'}`
+    const files = [shared, ...selected.map(item => item.file)].filter(Boolean)
+    if (files.some(file => file.size > 10 * 1024 * 1024) || files.reduce((total, file) => total + file.size, 0) > 10 * 1024 * 1024) {
+      throw new Error('Selected thumbnails must total at most 10 MiB. Use smaller images or fewer custom thumbnails.')
+    }
+    const thumbnail = shared ? { data: await fileData(shared) } : null
+    const sessionThumbnails = await Promise.all(selected.map(async ({ index, file }) => ({ index, data: await fileData(file) })))
+    if (formRevision !== revision) throw new Error('Settings changed. Review the plan again.')
+    const result = await api('/api/plan', { event, thumbnail, sessionThumbnails })
+    if (formRevision !== revision) throw new Error('Settings changed. Review the plan again.')
+    const urls = new Map()
+    const cards = result.sessions.map(session => {
+      const card = document.createElement('article')
+      card.className = 'plan-card'
+      const heading = document.createElement('h4')
+      heading.textContent = `${session.action}: ${session.title}`
+      card.append(heading)
+      const add = (label, value, className = '') => {
+        const paragraph = document.createElement('p')
+        paragraph.className = className
+        const strong = document.createElement('strong')
+        strong.textContent = `${label}: `
+        paragraph.append(strong, document.createTextNode(value))
+        card.append(paragraph)
+      }
+      const source = event.sessions[session.sourceIndex]
+      add('When', `${source.start.replace('T', ' ')} – ${source.end.replace('T', ' ')} (${event.timezone}); ${session.start} – ${session.end} UTC`)
+      add('Description', session.description || '(empty)', 'plan-description')
+      const category = [...$('category').options].find(option => option.value === session.category)?.textContent ?? session.category
+      add('Visibility and audience', `${session.visibility} · ${category} · ${session.madeForKids ? 'made for kids' : 'not made for kids'}`)
+      add('Stream and playlist', `${session.stream} · ${session.playlistAction}`)
+      add('Auto-start', session.autoStart)
+      if (session.videoId) add('Existing broadcast ID', session.videoId)
+      const thumb = document.createElement('div')
+      thumb.className = 'plan-thumbnail'
+      const file = session.thumbnailMode === 'custom' ? sessionImages.get(rows[session.sourceIndex])
+        : session.thumbnailMode === 'none' ? null : shared
+      if (file) {
+        if (!urls.has(file)) { const url = URL.createObjectURL(file); urls.set(file, url); previewUrls.push(url) }
+        const image = document.createElement('img')
+        image.src = urls.get(file)
+        image.alt = `Selected thumbnail for ${session.title}`
+        thumb.append(image)
+      }
+      const explanation = document.createElement('p')
+      explanation.textContent = `${session.thumbnailAction}${file ? ` (${file.name})` : ''}. ${session.action === 'Update' ? 'The current YouTube thumbnail is not shown.' : ''}`
+      thumb.append(explanation)
+      card.append(thumb)
+      return card
+    })
+    $('plan-rows').replaceChildren(...cards)
+    const creates = result.sessions.filter(session => session.action === 'Create').length
+    $('plan-summary').textContent = `Channel: ${result.channel}. ${creates} to create, ${result.sessions.length - creates} to update. New broadcasts have auto-stop and monitor disabled. Existing playlist memberships are not removed. Review every setting before confirming.`
     preparedEvent = event
     $('plan').hidden = false
   } catch (error) { message(error.message) }

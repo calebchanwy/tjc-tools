@@ -131,6 +131,23 @@ input[type="checkbox"] { flex: 0 0 auto; accent-color: var(--navy); }
 .session-toolbar, .toolbar-group { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .session-toolbar { justify-content: space-between; margin-bottom: .7rem; }
 .session-toolbar p { margin: 0; font-size: .84rem; }
+.pdf-year { max-width: 220px; margin-top: 1rem; }
+.pdf-review { margin-top: 1rem; padding: 1.15rem; background: var(--pale); border-left: 3px solid var(--blue); }
+.pdf-review p { font-size: .84rem; }
+.pdf-candidates { max-height: 22rem; overflow: auto; margin: .8rem 0; border: 1px solid var(--line); background: white; }
+.pdf-candidate { display: flex; gap: .7rem; padding: .65rem .8rem; border-bottom: 1px solid var(--line); font-weight: 400; }
+.pdf-candidate:last-child { border-bottom: 0; }
+.pdf-candidate span { min-width: 0; overflow-wrap: anywhere; }
+.thumbnail-preview { margin-top: 1rem; display: flex; align-items: center; gap: 1rem; font-size: .84rem; }
+.thumbnail-preview img, .plan-thumbnail img { width: 160px; max-width: 100%; aspect-ratio: 16 / 9; object-fit: contain; background: #e7eef2; border-radius: 4px; }
+.session-actions { display: flex; gap: .4rem; flex-wrap: wrap; }
+.plan-list { display: grid; gap: 1rem; margin: 1rem 0; }
+.plan-card { padding: 1rem; border: 1px solid var(--line); border-radius: 6px; }
+.plan-card h4 { margin: 0 0 .4rem; color: var(--navy); font-size: 1rem; overflow-wrap: anywhere; }
+.plan-card p { margin: .3rem 0; font-size: .84rem; overflow-wrap: anywhere; }
+.plan-description { white-space: pre-wrap; }
+.plan-thumbnail { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center; margin-top: .8rem; }
+.plan-thumbnail p { max-width: 35ch; }
 .broadcast-list { display: grid; gap: .7rem; }
 .broadcast-card { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem; border: 1px solid var(--line); border-radius: 6px; }
 .broadcast-card h3 { overflow-wrap: anywhere; }
@@ -141,6 +158,10 @@ input[type="checkbox"] { flex: 0 0 auto; accent-color: var(--navy); }
 .broadcast-editor .notice { margin-bottom: 1rem; }
 dialog { max-width: min(460px, calc(100vw - 2rem)); border: 1px solid var(--line); border-radius: 8px; padding: 1.6rem; color: var(--ink); box-shadow: 0 16px 50px #10244333; }
 dialog::backdrop { background: #14213b99; }
+#session-dialog { width: min(720px, calc(100vw - 2rem)); max-width: none; max-height: calc(100vh - 2rem); overflow: auto; }
+.override-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: .8rem 1rem; }
+.override-check { display: flex; align-items: center; gap: .5rem; }
+[hidden] { display: none !important; }
 .delete-error { color: #a42e31; font-size: .85rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: .6rem; margin-top: 1.2rem; }
 button.danger { background: #a42e31; border-color: #a42e31; }

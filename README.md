@@ -6,7 +6,7 @@
 [![Release](https://github.com/calebchanwy/tjc-tools/actions/workflows/release.yml/badge.svg)](https://github.com/calebchanwy/tjc-tools/actions/workflows/release.yml)
 
 A desktop workspace for TJC tools. The YouTube scheduler lets you enter sessions
-or import a CSV, review proposed changes, and create, update or manage broadcasts
+or import a CSV or supported PDF timetable, review proposed changes, and create, update or manage broadcasts
 using the YouTube API.
 
 ## Start
@@ -97,9 +97,26 @@ appended to the default description only when provided. Sessions must start in
 the future but no more than three years away, and two sessions cannot have the
 same start time.
 
-Use **Save event** to save the settings and rows as JSON; **Load event**
-restores them. This file does not include credentials or the thumbnail image.
-Select the image again after loading. CSV import replaces the current rows.
+For a text-based PDF with dates in columns and time ranges in rows, use **Import
+PDF**. Enter the year first if the document has no unambiguous year. Extraction
+runs locally and presents unchecked candidates, including non-broadcast entries.
+Select the entries you want, then explicitly replace the current rows. Verify
+every date, time and topic against the original; merged cells, overnight or
+cross-year dates, and column-specific times can be wrong or missing. Names and
+topics are not inferred. Scanned PDFs and other layouts are not supported;
+use CSV or enter sessions manually instead. PDF files are limited to 8 MiB and
+20 pages.
+
+Use each row's **Settings** button to override the title, description,
+visibility, category, audience, stream, playlist, auto-start, thumbnail source
+and upload deferral. A custom description replaces both the default and any
+speaker line. Choosing no playlist does not remove existing playlist
+memberships. Overrides not selected continue to use event defaults.
+
+Use **Save event** to save the settings, overrides and rows as JSON; **Load
+event** restores them. This file does not include credentials or images. Select
+default and custom thumbnails again after loading. CSV import replaces the
+current rows.
 
 The original timetable is available as [examples/amtc-2027.csv](examples/amtc-2027.csv).
 For the existing AMTC broadcasts use event name `AMTC 2027`, time zone
@@ -114,9 +131,12 @@ checks YouTube for existing broadcasts. Keep any old progress file.
 
 ## Review, schedule and resume
 
-**Review plan** checks the account, selected reusable stream and playlist,
-then shows each session as Create or Update. Confirmation is required before
-changes. Matching uses the channel, title and start time; ambiguous matches
+**Review plan** checks the account, selected reusable streams and playlists,
+then shows each session as Create or Update with its resolved title,
+description, local and UTC times, settings, playlist action and selected
+thumbnail/upload status. The current YouTube thumbnail is not retrieved for
+updates. Confirmation is required before changes; changing the form invalidates
+the review. Matching uses the channel, title and start time; ambiguous matches
 stop the process. Existing broadcasts get their title, description, category,
 audience, visibility, scheduled end time and chosen stream updated. Existing
 auto-start settings are preserved. New broadcasts use the selected auto-start
@@ -169,6 +189,8 @@ later, select the image again, clear **Defer thumbnail uploads** and review a
 new plan. Previously uploaded thumbnails recorded by this app are not uploaded
 again unless the image changes. Thumbnails uploaded by other tools cannot be
 identified as the same image, so review any additional uploads.
+Selected PNG or JPEG files can total at most 10 MiB per review, including the
+default and each custom session image.
 
 YouTube can rate-limit either broadcast creation or thumbnail uploads.
 Rate-limit errors stop the job; retry only after YouTube permits it. The API

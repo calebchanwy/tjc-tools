@@ -8,6 +8,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { inspectAccount, preparePlan, runPlan } from './schedule.mjs'
 import { createYouTubeClient } from './youtube.mjs'
 import { deleteBroadcast, listBroadcasts, updateBroadcast } from './broadcasts.mjs'
+import { extractPdfTimetable } from './pdf-timetable.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const progressDir = join(homedir(), '.tjc-tools', 'progress')
@@ -108,7 +109,7 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
     'content-type': type,
     'cache-control': 'no-store',
     'x-content-type-options': 'nosniff',
-    'content-security-policy': "default-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    'content-security-policy': "default-src 'self'; img-src 'self' blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
   })
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body)
 }
@@ -133,6 +134,32 @@ function thumbnail(input) {
   const jpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff
   if (!png && !jpeg) throw new Error('Choose a PNG or JPEG thumbnail.')
   return { bytes, mime: png ? 'image/png' : 'image/jpeg' }
+}
+
+function reviewSessions(prepared, images) {
+  return prepared.event.sessions.map((session, index) => {
+    const match = prepared.matches[index]
+    const playlist = prepared.playlists.get(session.playlist)?.snippet.title ?? null
+    return {
+      title: session.title, description: session.description, start: session.start, end: session.end,
+      sourceIndex: session.sourceIndex, visibility: session.visibility, category: session.category,
+      madeForKids: session.madeForKids, stream: prepared.streams[index].title, playlist,
+      playlistAction: !playlist ? 'No playlist addition'
+        : match && prepared.membership.get(session.playlist)?.has(match.id)
+          ? `Already in ${playlist}` : `Add to ${playlist}`,
+      autoStart: match
+        ? typeof match.contentDetails?.enableAutoStart === 'boolean'
+          ? `preserved (${match.contentDetails.enableAutoStart ? 'on' : 'off'})` : 'preserved'
+        : session.autoStart ? 'on' : 'off',
+      thumbnailMode: session.thumbnailMode,
+      thumbnailAction: session.deferThumbnails || !images[index]
+        ? `${session.deferThumbnails ? 'Upload deferred' : 'No thumbnail selected'}; ${match ? 'existing thumbnail kept' : 'no custom thumbnail uploaded'}`
+        : prepared.state?.sessions?.[index]?.thumbnailHash === createHash('sha256').update(images[index].bytes).digest('hex')
+          ? 'Previously uploaded by this app; no upload' : 'Upload selected thumbnail',
+      action: match ? 'Update' : 'Create',
+      videoId: match?.id ?? null
+    }
+  })
 }
 
 async function handle(req, res) {
@@ -217,6 +244,15 @@ async function handle(req, res) {
   if (req.method !== 'POST') { send(res, 404, { error: 'Not found.' }); return }
   if (busy) { send(res, 409, { error: 'A request or scheduling job is already running.' }); return }
   const input = await body(req)
+  if (url.pathname === '/api/timetable/pdf') {
+    if (typeof input?.data !== 'string' || !/^[A-Za-z0-9+/]*={0,2}$/.test(input.data)) throw new Error('Invalid PDF data.')
+    if (input.year !== undefined && (!Number.isInteger(input.year) || input.year < 2000 || input.year > 9999)) {
+      throw new Error('Enter a valid timetable year.')
+    }
+    busy = true
+    try { send(res, 200, await extractPdfTimetable(new Uint8Array(Buffer.from(input.data, 'base64')), input.year)) } finally { busy = false }
+    return
+  }
   if (url.pathname === '/api/signout') {
     if (sessionStore) sessionStore.clear()
     token = null
@@ -303,19 +339,29 @@ async function handle(req, res) {
     plan = null
     try {
       const image = thumbnail(input.thumbnail)
+      if (input.sessionThumbnails !== undefined && !Array.isArray(input.sessionThumbnails)) throw new Error('Invalid session thumbnails.')
+      const customImages = new Map()
+      for (const entry of input.sessionThumbnails ?? []) {
+        if (!Number.isInteger(entry?.index) || entry.index < 0 || entry.index >= input.event?.sessions?.length ||
+            customImages.has(entry.index) || input.event.sessions[entry.index].overrides?.thumbnailMode !== 'custom') {
+          throw new Error('Invalid session thumbnail selection.')
+        }
+        const selected = thumbnail(entry)
+        if (!selected) throw new Error('Choose each custom session thumbnail again.')
+        customImages.set(entry.index, selected)
+      }
       const prepared = await preparePlan(token, input.event, progressDir, youtubeApi)
-      plan = { prepared, image }
+      const images = prepared.event.sessions.map(session => {
+        if (session.thumbnailMode === 'none') return null
+        if (session.thumbnailMode === 'inherit') return image
+        const selected = customImages.get(session.sourceIndex)
+        if (!selected) throw new Error(`Choose the custom thumbnail for "${session.title}" again.`)
+        return selected
+      })
+      plan = { prepared, images }
       send(res, 200, {
         channel: prepared.account.channel.title,
-        stream: prepared.stream.title,
-        playlist: prepared.playlist?.snippet.title ?? null,
-        sessions: prepared.event.sessions.map((session, index) => ({
-          title: session.title, start: session.start, end: session.end,
-          action: prepared.matches[index] ? 'Update' : 'Create',
-          videoId: prepared.matches[index]?.id ?? null
-        })),
-        thumbnailsDeferred: prepared.event.deferThumbnails || !image,
-        autoStart: prepared.event.autoStart
+        sessions: reviewSessions(prepared, images)
       })
     } finally { busy = false }
     return
@@ -334,10 +380,13 @@ async function handle(req, res) {
         lock = openSync(path, 'wx', 0o600)
         const fresh = await preparePlan(token, input.event, progressDir, youtubeApi)
         if (JSON.stringify(fresh.event) !== JSON.stringify(selected.prepared.event) ||
-            JSON.stringify(fresh.matches.map(item => item?.id ?? null)) !== JSON.stringify(selected.prepared.matches.map(item => item?.id ?? null))) {
+            JSON.stringify(fresh.matches.map(item => item?.id ?? null)) !== JSON.stringify(selected.prepared.matches.map(item => item?.id ?? null)) ||
+            JSON.stringify(fresh.state) !== JSON.stringify(selected.prepared.state) ||
+            fresh.account.channel.title !== selected.prepared.account.channel.title ||
+            JSON.stringify(reviewSessions(fresh, selected.images)) !== JSON.stringify(reviewSessions(selected.prepared, selected.images))) {
           throw new Error('The schedule or matching broadcasts changed. Review a new plan.')
         }
-        const result = await runPlan(token, fresh, progressDir, selected.image, message => job.messages.push(message), youtubeApi)
+        const result = await runPlan(token, fresh, progressDir, selected.images, message => job.messages.push(message), youtubeApi)
         job.status = 'complete'
         job.messages.push(result.thumbnailsDeferred
           ? 'Scheduling finished. Custom thumbnails were deferred or not supplied.'

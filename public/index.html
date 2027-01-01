@@ -111,6 +111,7 @@
             <label>Thumbnail <input id="thumbnail" type="file" accept="image/png,image/jpeg"><small>PNG or JPEG, up to 10 MiB. Select again after reloading.</small></label>
           </div>
           <label class="description-field">Default description <textarea id="description" rows="3" maxlength="4500" placeholder="Add a description for your broadcasts"></textarea><small>A speaker is added only when provided.</small></label>
+          <div id="default-thumbnail-preview" class="thumbnail-preview" hidden></div>
           <div class="checks">
             <label><input id="defer" type="checkbox" checked> Defer thumbnail uploads</label>
             <label><input id="autoStart" type="checkbox"> Enable auto-start for new broadcasts</label>
@@ -127,16 +128,30 @@
             <div class="toolbar-group">
               <button id="add" type="button">Add session</button>
               <label class="file-button">Import CSV <input id="csv" type="file" accept=".csv,text/csv"></label>
+              <label class="file-button">Import PDF <input id="pdf" type="file" accept=".pdf,application/pdf"></label>
             </div>
             <div class="toolbar-group">
               <button id="save-project" type="button" class="secondary">Save event</button>
               <label class="file-button">Load event <input id="load-project" type="file" accept=".json,application/json"></label>
             </div>
           </div>
-          <small>CSV columns: topic,start,end,speaker. Dates use YYYY-MM-DD HH:mm; speaker is optional. Import replaces the current rows.</small>
+          <small>CSV columns: topic,start,end,speaker. PDF import works with text-based, date-column timetables. Check all extracted entries against the original.</small>
+          <label class="pdf-year">Timetable year (optional) <input id="pdf-year" type="number" min="2000" max="9999" placeholder="Auto-detect"><small>Enter a year before importing if the PDF does not contain one clear year.</small></label>
+          <div id="pdf-review" class="pdf-review" hidden>
+            <h3>Choose timetable entries</h3>
+            <p id="pdf-warning"></p>
+            <div class="toolbar-group">
+              <button id="pdf-select-all" type="button" class="secondary">Select all</button>
+              <button id="pdf-select-none" type="button" class="secondary">Clear selection</button>
+              <span id="pdf-selection" role="status"></span>
+            </div>
+            <div id="pdf-candidates" class="pdf-candidates"></div>
+            <p>Selected entries replace the current sessions. Edit titles, speakers and times afterwards; no YouTube changes are made yet.</p>
+            <button id="pdf-apply" type="button">Replace sessions with selected</button>
+          </div>
           <div class="table-wrap">
             <table class="sessions-table">
-              <thead><tr><th>Topic</th><th>Start</th><th>End</th><th>Speaker</th><th><span class="sr-only">Remove</span></th></tr></thead>
+              <thead><tr><th>Topic</th><th>Start</th><th>End</th><th>Speaker</th><th><span class="sr-only">Session actions</span></th></tr></thead>
               <tbody id="sessions"></tbody>
             </table>
           </div>
@@ -155,7 +170,7 @@
           <div id="plan" hidden>
             <h3>Proposed changes</h3>
             <p id="plan-summary"></p>
-            <div class="table-wrap"><table><thead><tr><th>Action</th><th>Broadcast</th><th>Start (UTC)</th><th>End (UTC)</th></tr></thead><tbody id="plan-rows"></tbody></table></div>
+            <div id="plan-rows" class="plan-list"></div>
             <button id="run" type="button">Confirm and schedule</button>
           </div>
           <pre id="progress" aria-live="polite"></pre>
@@ -188,6 +203,31 @@
       </div>
     </main>
   </div>
+  <dialog id="session-dialog" aria-labelledby="session-options-title">
+    <form id="session-options-form">
+      <p class="step-label">Optional overrides</p>
+      <h2 id="session-options-title">Session settings</h2>
+      <p>Settings not changed here use the event defaults. Existing broadcasts keep their auto-start setting.</p>
+      <div class="override-grid">
+        <label class="override-check"><input id="override-title-on" type="checkbox"> Use a custom title</label>
+        <label>Custom title <input id="override-title" maxlength="100"></label>
+        <label class="override-check"><input id="override-description-on" type="checkbox"> Replace the description</label>
+        <label>Custom description <textarea id="override-description" rows="3" maxlength="5000"></textarea><small>This replaces the default description and speaker line, even when blank.</small></label>
+        <label>Visibility <select id="override-visibility"><option value="">Use default</option><option value="unlisted">Unlisted</option><option value="private">Private</option><option value="public">Public</option></select></label>
+        <label>Category <select id="override-category"><option value="">Use default</option></select></label>
+        <label>Audience <select id="override-audience"><option value="">Use default</option><option value="false">Not made for kids</option><option value="true">Made for kids</option></select></label>
+        <label>Reusable stream <select id="override-stream"><option value="">Use default</option></select></label>
+        <label>Playlist <select id="override-playlist-mode"><option value="inherit">Use default</option><option value="none">Don't add to a playlist</option><option value="custom">Use a different playlist</option></select></label>
+        <label>Playlist URL or ID <input id="override-playlist" placeholder="For a different playlist"></label>
+        <label>Auto-start (new broadcasts) <select id="override-auto"><option value="">Use default</option><option value="false">Off</option><option value="true">On</option></select></label>
+        <label>Thumbnail upload <select id="override-defer"><option value="">Use default</option><option value="true">Defer upload</option><option value="false">Upload when scheduling</option></select></label>
+        <label>Thumbnail source <select id="override-thumbnail-mode"><option value="inherit">Use default thumbnail</option><option value="none">Don't upload a thumbnail</option><option value="custom">Use a different image</option></select></label>
+        <label>Custom thumbnail <input id="override-thumbnail" type="file" accept="image/png,image/jpeg"><small id="override-thumbnail-name">Select a PNG or JPEG if using a different image.</small></label>
+      </div>
+      <p id="session-options-error" class="delete-error" role="alert" hidden></p>
+      <div class="dialog-actions"><button id="cancel-session-options" type="button" class="secondary">Cancel</button><button type="submit">Save session settings</button></div>
+    </form>
+  </dialog>
   <dialog id="delete-dialog" aria-labelledby="delete-title">
     <form id="delete-form">
       <p class="step-label">Permanent action</p>

@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync, rmdirSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -168,6 +168,44 @@ for (const mode of ['standalone', 'injected']) test(`${mode} app signs in, revie
     assert.equal((await post('/api/broadcasts/delete', { ...updated, confirmation: 'delete' })).status, 400)
     assert.equal((await post('/api/broadcasts/delete', { ...updated, confirmation: 'DELETE' })).status, 200)
     assert.deepEqual((await (await post('/api/broadcasts/list', {})).json()).broadcasts, [])
+
+    const late = new Date(start.getTime() + 2 * 3600000)
+    const lateEnd = new Date(late.getTime() + 3600000)
+    const customEvent = {
+      ...event, deferThumbnails: false,
+      sessions: [
+        { topic: 'Late', start: local(late), end: local(lateEnd), speaker: 'Speaker',
+          overrides: { title: 'Special title', description: '', visibility: 'private', madeForKids: true, thumbnailMode: 'custom' } },
+        { topic: 'Early', start: local(start), end: local(end), speaker: '' }
+      ]
+    }
+    const image = Buffer.from('ffd8ff0001', 'hex').toString('base64')
+    assert.equal((await post('/api/plan', { event: customEvent, thumbnail: { data: image } })).status, 400)
+    const customReview = await post('/api/plan', {
+      event: customEvent, thumbnail: { data: image }, sessionThumbnails: [{ index: 0, data: image }]
+    })
+    assert.equal(customReview.status, 200)
+    const customSessions = (await customReview.json()).sessions
+    assert.deepEqual(customSessions.map(row => row.sourceIndex), [1, 0])
+    assert.equal(customSessions[1].title, 'Special title')
+    assert.equal(customSessions[1].description, '')
+    assert.equal(customSessions[1].visibility, 'private')
+    assert.equal(customSessions[1].madeForKids, true)
+    assert.equal(customSessions[1].thumbnailAction, 'Upload selected thumbnail')
+    assert.equal(customSessions[1].playlistAction, 'No playlist addition')
+    assert.equal((await post('/api/run', { event: customEvent })).status, 202)
+    assert.equal((await waitForJob()).status, 'complete')
+    assert.equal((await post('/api/plan', {
+      event: customEvent, thumbnail: { data: image }, sessionThumbnails: [{ index: 0, data: image }]
+    })).status, 200)
+    const progress = join(home, '.tjc-tools', 'progress')
+    const statePath = readdirSync(progress).map(name => join(progress, name))
+      .find(path => JSON.parse(readFileSync(path, 'utf8')).sessions.length === 2)
+    const state = JSON.parse(readFileSync(statePath, 'utf8'))
+    state.sessions[0].thumbnailHash = 'changed-after-review'
+    writeFileSync(statePath, JSON.stringify(state))
+    assert.equal((await post('/api/run', { event: customEvent })).status, 202)
+    assert.match((await waitForJob()).messages.at(-1), /changed/)
   } finally {
     child.kill('SIGTERM')
     await new Promise(resolve => child.once('exit', resolve))

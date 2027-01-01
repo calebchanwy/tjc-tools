@@ -37,7 +37,8 @@ globalThis.fetch = async (input, options = {}) => {
       value = { items: [{ id: url.searchParams.get('id'), status: {
         privacyStatus: 'unlisted', embeddable: true, publicStatsViewable: true, license: 'youtube'
       } }] }
-    } else if (method === 'PUT') value = {}
+    } else if (endpoint.endsWith('/thumbnails/set') && method === 'POST') value = {}
+    else if (method === 'PUT') value = {}
     else throw new Error(`Unexpected mocked endpoint: ${endpoint} ${method}`)
   } else throw new Error(`Unexpected mocked network host: ${url.hostname}`)
   return new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })

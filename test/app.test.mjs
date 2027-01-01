@@ -12,9 +12,12 @@ test('desktop sign-in opens the browser and the server protects its access key',
   const child = spawn(process.execPath, ['--import', mockUrl, '--input-type=module', '--eval',
     `import { startServer } from ${JSON.stringify(moduleUrl)};
      let attempts = 0;
+     const networkFetch = globalThis.fetch;
+     globalThis.fetch = () => { throw new Error('Unexpected default network fetch'); };
      console.log(await startServer({
        desktopKey: 'test-desktop-key',
        getOAuthClient: async () => ({ installed: { client_id: 'test', client_secret: 'test' } }),
+       networkFetch,
        openAuthUrl: async url => {
          if (attempts++ === 0) throw new Error('browser unavailable');
          console.log('OPEN ' + url);
@@ -78,11 +81,20 @@ test('desktop sign-in opens the browser and the server protects its access key',
   }
 })
 
-test('local app signs in, reviews, schedules, and refuses unreviewed changes', async () => {
+for (const mode of ['standalone', 'injected']) test(`${mode} app signs in, reviews, schedules, and refuses unreviewed changes`, async () => {
   const home = mkdtempSync(join(tmpdir(), 'tjc-web-test-'))
+  const moduleUrl = new URL('../app.mjs', import.meta.url).href
+  const entry = mode === 'standalone'
+    ? [fileURLToPath(new URL('../app.mjs', import.meta.url))]
+    : ['--input-type=module', '--eval', `
+      import { startServer } from ${JSON.stringify(moduleUrl)};
+      const networkFetch = globalThis.fetch;
+      globalThis.fetch = () => { throw new Error('Unexpected default network fetch'); };
+      console.log(await startServer({ networkFetch }));
+    `]
   const child = spawn(process.execPath, [
     '--import', fileURLToPath(new URL('../test-support/mock-youtube.mjs', import.meta.url)),
-    fileURLToPath(new URL('../app.mjs', import.meta.url))
+    ...entry
   ], { env: { ...process.env, HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.setEncoding('utf8')

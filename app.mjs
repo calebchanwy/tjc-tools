@@ -6,6 +6,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { inspectAccount, preparePlan, runPlan } from './schedule.mjs'
+import { createYouTubeClient } from './youtube.mjs'
 
 const root = dirname(fileURLToPath(import.meta.url))
 const progressDir = join(homedir(), '.tjc-tools', 'progress')
@@ -26,6 +27,8 @@ let origin
 let desktopKey
 let getOAuthClient
 let openAuthUrl
+let networkFetch
+let youtubeApi
 let token
 let auth
 let account
@@ -86,7 +89,7 @@ async function handle(req, res) {
       return
     }
     try {
-      const response = await fetch('https://oauth2.googleapis.com/token', {
+      const response = await networkFetch('https://oauth2.googleapis.com/token', {
         method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' },
         body: new URLSearchParams({
           code, client_id: pending.clientId, client_secret: pending.clientSecret,
@@ -96,7 +99,7 @@ async function handle(req, res) {
       const result = await response.json()
       if (!response.ok || !result.access_token) throw new Error('Google rejected the sign-in. Check the OAuth client and test-user settings.')
       token = result.access_token
-      account = await inspectAccount(token)
+      account = await inspectAccount(token, youtubeApi)
       job = { status: 'idle', messages: [`Signed in to ${account.channel.title}.`] }
       send(res, 200, 'Sign-in complete. You can close this tab and return to the scheduler.', 'text/plain; charset=utf-8')
     } catch (error) {
@@ -175,7 +178,7 @@ async function handle(req, res) {
     plan = null
     try {
       const image = thumbnail(input.thumbnail)
-      const prepared = await preparePlan(token, input.event, progressDir)
+      const prepared = await preparePlan(token, input.event, progressDir, youtubeApi)
       plan = { prepared, image }
       send(res, 200, {
         channel: prepared.account.channel.title,
@@ -204,12 +207,12 @@ async function handle(req, res) {
       try {
         mkdirSync(progressDir, { recursive: true, mode: 0o700 })
         lock = openSync(path, 'wx', 0o600)
-        const fresh = await preparePlan(token, input.event, progressDir)
+        const fresh = await preparePlan(token, input.event, progressDir, youtubeApi)
         if (JSON.stringify(fresh.event) !== JSON.stringify(selected.prepared.event) ||
             JSON.stringify(fresh.matches.map(item => item?.id ?? null)) !== JSON.stringify(selected.prepared.matches.map(item => item?.id ?? null))) {
           throw new Error('The schedule or matching broadcasts changed. Review a new plan.')
         }
-        const result = await runPlan(token, fresh, progressDir, selected.image, message => job.messages.push(message))
+        const result = await runPlan(token, fresh, progressDir, selected.image, message => job.messages.push(message), youtubeApi)
         job.status = 'complete'
         job.messages.push(result.thumbnailsDeferred
           ? 'Scheduling finished. Custom thumbnails were deferred or not supplied.'
@@ -252,6 +255,9 @@ export async function startServer(options = {}) {
   desktopKey = options.desktopKey
   getOAuthClient = options.getOAuthClient
   openAuthUrl = options.openAuthUrl
+  networkFetch = options.networkFetch ?? ((...args) => fetch(...args))
+  if (typeof networkFetch !== 'function') throw new Error('Invalid network fetch implementation.')
+  youtubeApi = createYouTubeClient(networkFetch)
   await new Promise((resolveListen, reject) => {
     server.once('error', reject)
     server.listen(0, '127.0.0.1', () => {

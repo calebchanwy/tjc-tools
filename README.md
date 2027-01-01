@@ -51,6 +51,9 @@ The installed app needs this one-time configuration on each computer; it does
 not include a shared Google client.
 
 The app sends credentials and authorization requests to Google over HTTPS.
+The desktop app uses Electron's system-aware network stack, including its
+certificate and proxy settings. If sign-in still fails, check your network's
+proxy and trusted certificates; certificate verification remains enabled.
 It stores the client file path in `~/.tjc-tools/oauth-client-path.json` but
 does not copy the client credentials. Credentials and access tokens are held
 in memory only. Do not commit the client JSON or share it. Sign in again after

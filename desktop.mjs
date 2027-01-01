@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { homedir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, dialog, Menu, session, shell } from 'electron'
+import { app, BrowserWindow, dialog, Menu, net, session, shell } from 'electron'
 import { isBusy, startServer } from './app.mjs'
 import { loadOAuthClient } from './oauth-client.mjs'
 
@@ -105,7 +105,8 @@ if (!app.requestSingleInstanceLock()) {
     origin = await startServer({
       desktopKey,
       getOAuthClient: googleClient,
-      openAuthUrl: url => shell.openExternal(url)
+      openAuthUrl: url => shell.openExternal(url),
+      networkFetch: (...args) => net.fetch(...args)
     })
     const schedulerSession = session.fromPartition('scheduler')
     schedulerSession.setPermissionRequestHandler((_contents, _permission, callback) => callback(false))

@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { execFileSync } from 'node:child_process'
 import { parseCSV } from '../public/csv.mjs'
 import { matchBroadcasts, preparePlan, runPlan, validateEvent } from '../schedule.mjs'
-import { YouTubeApiError } from '../youtube.mjs'
+import { createYouTubeClient, YouTubeApiError } from '../youtube.mjs'
 
 const future = `${new Date(Date.now() + 60 * 86400000).toISOString().slice(0, 10)}T`
 const referenceTime = Date.UTC(2026, 0, 1)
@@ -73,6 +73,16 @@ async function withDirectory(fn) {
     rmdirSync(directory)
   }
 }
+
+test('YouTube client reports injected network errors with their cause', async () => {
+  const cause = new Error('fetch failed', { cause: { code: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY' } })
+  const api = createYouTubeClient(async () => { throw cause })
+  await assert.rejects(api.listAll('test-token', 'youtube/v3/channels', {}), error => {
+    assert.match(error.message, /YouTube GET youtube\/v3\/channels: fetch failed \(UNABLE_TO_GET_ISSUER_CERT_LOCALLY\)/)
+    assert.equal(error.cause, cause)
+    return true
+  })
+})
 
 test('CSV supports quoted text and reports malformed rows', () => {
   const rows = parseCSV('topic,start,end,speaker\r\n"Prayer, morning",2030-01-03 09:00,2030-01-03 10:00,"A ""B"""\r\n')
